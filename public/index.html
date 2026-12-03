@@ -99,6 +99,12 @@ dialog p{color:var(--mut);font-size:14px;margin:6px 0}
 dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-wrap:wrap}
 .btn{background:var(--gold);color:#1b0b10;border:0;border-radius:999px;padding:10px 20px;font-weight:700;cursor:pointer;min-height:44px}
 .btn.ghost{background:none;color:var(--ink);border:1px solid var(--line)}
+/* Novidades */
+.day{font:700 28px/1.2 "Bodoni Moda",serif;margin:34px 0 4px}.day:first-child{margin-top:0}
+.grp{font-size:15px;color:var(--gold);margin:18px 0 12px}
+.chg{margin:0;font-size:13px;font-weight:700;color:var(--gold)}
+.card.gone .poster{opacity:.45}
+.tv .chg{font-size:17px}.tv .grp{font-size:22px}
 /* Trailer */
 .tbtn{align-self:flex-start;background:none;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:12px;font-weight:600;cursor:pointer}
 .tbtn:hover{border-color:var(--gold);color:var(--gold)}
@@ -124,7 +130,7 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-
       <p class="sub">Premiados e indicados de Cannes, Veneza, Berlim, Oscar, Globo de Ouro, Sundance e Toronto que já estão no streaming brasileiro.</p>
     </div>
   </div>
-  <nav class="tabs"><a href="#filmes" id="tabF">Filmes</a><a href="#diretores" id="tabD">Diretores</a></nav>
+  <nav class="tabs"><a href="#filmes" id="tabF">Filmes</a><a href="#diretores" id="tabD">Diretores</a><a href="#novidades" id="tabN">Novidades</a></nav>
 </header>
 <div class="status" id="status"><span id="stTxt">Carregando catálogo…</span></div>
 
@@ -152,6 +158,10 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-
 <section id="viewD" hidden>
   <div class="filters"><input type="search" id="dQ" placeholder="Buscar diretor" aria-label="Buscar diretor"><label class="chk"><input type="checkbox" id="dOff"> Mostrar filmes fora dos serviços</label><span class="count" id="dCount"></span></div>
   <main id="dMain"></main>
+</section>
+<section id="viewN" hidden>
+  <div class="filters"><label class="chk"><input type="checkbox" id="nRent" checked> Incluir aluguel/compra</label><span class="count" id="nCount"></span><div class="svcs" id="nSvcs"></div></div>
+  <main id="nMain"></main>
 </section>
 <p class="foot">Prêmios: Wikidata. Streaming no Brasil, capas e sinopses: TMDB (dados JustWatch). Notas: OMDb. Atualizado todo dia de madrugada. Estatística de visitas sem cookies (Cloudflare).</p>
 
@@ -241,7 +251,7 @@ $('#tdlg').addEventListener('close', () => { $('#tfr').src = 'about:blank'; trFr
 $('#tdlg').addEventListener('click', e => { if (e.target === $('#tdlg')) $('#tdlg').close(); });
 
 /* ---------- modo TV (app Tizen na Samsung; ?tv=1 simula no navegador) ---------- */
-const BUILD = 'v4';
+const BUILD = 'v5';
 const TV = !!window.tizen || /[?&]tv=1/.test(location.search);
 if (TV) document.documentElement.classList.add('tv');
 function toast(msg, ms = 6000){
@@ -346,12 +356,13 @@ function renderFilms(){
 }
 new IntersectionObserver(es => { if (es[0].isIntersecting && !$('#viewF').hidden && FILMS.length){ limit += 120; renderFilms(); } }, {rootMargin:'800px'}).observe($('#more'));
 $('#fFest').innerHTML += Object.entries(FESTS).map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
-$('#svcs').innerHTML = Object.entries(SVC).map(([k, s]) => `<button type="button" class="svc" data-s="${k}" style="--c:${s.c}" aria-pressed="${st.svc.includes(k)}"><b></b>${s.n}</button>`).join('');
-$('#svcs').addEventListener('click', e => { const b = e.target.closest('.svc'); if (!b) return; const k = b.dataset.s;
-  st.svc = st.svc.includes(k) ? st.svc.filter(x => x !== k) : [...st.svc, k]; b.setAttribute('aria-pressed', st.svc.includes(k));
+$('#svcs').innerHTML = $('#nSvcs').innerHTML = Object.entries(SVC).map(([k, s]) => `<button type="button" class="svc" data-s="${k}" style="--c:${s.c}" aria-pressed="${st.svc.includes(k)}"><b></b>${s.n}</button>`).join('');
+for (const box of [$('#svcs'), $('#nSvcs')]) box.addEventListener('click', e => { const b = e.target.closest('.svc'); if (!b) return; const k = b.dataset.s;
+  st.svc = st.svc.includes(k) ? st.svc.filter(x => x !== k) : [...st.svc, k]; document.querySelectorAll(`.svc[data-s="${k}"]`).forEach(x => x.setAttribute('aria-pressed', st.svc.includes(k)));
   LS.set('so.filters', st); cardEls.clear(); limit = 120; route(); });
-$('#fRent').checked = st.rent;
-$('#fRent').addEventListener('change', e => { st.rent = e.target.checked; LS.set('so.filters', st); route(); });
+const rentBoxes = [$('#fRent'), $('#nRent')];
+for (const box of rentBoxes){ box.checked = st.rent;
+  box.addEventListener('change', () => { st.rent = box.checked; rentBoxes.forEach(x => x.checked = st.rent); LS.set('so.filters', st); route(); }); }
 for (const id of ['#fQ','#fGen','#fY1','#fY2','#fDir','#fFest','#fSort','#fWin']) $(id).addEventListener('input', () => { limit = 120; renderFilms(); });
 
 /* ---------- diretores ---------- */
@@ -382,13 +393,52 @@ function renderDirector(k){
 $('#dQ').addEventListener('input', renderDirectors);
 $('#dOff').addEventListener('change', () => route());
 
+/* ---------- novidades ---------- */
+let NEWS = null;   // data/mudancas.json
+const GROUPS = [['Entraram', (a, b) => !a], ['Saíram', (a, b) => !b], ['Mudaram de modalidade', (a, b) => a && b]];
+function changeText(s, from, to){
+  const n = SVC[s].n, kind = k => k === 'rent' ? ' (aluguel/compra)' : ' (assinatura)';
+  if (!from) return `Entrou: ${n}${kind(to)}`;
+  if (!to) return `Saiu: ${n}${kind(from)}`;
+  return `${n}: ${to === 'sub' ? 'agora na assinatura' : 'agora só aluguel/compra'}`;
+}
+// Cartão próprio (sem o cache de cardEl): o mesmo filme pode aparecer em mais de um dia.
+function newsCard(id, changes){
+  const v = byId.get(id) || {...NEWS.films[id], prov: {}};
+  views.set(v.id, v);
+  const el = document.createElement('article');
+  el.className = 'card' + (changes.every(c => !c[3]) ? ' gone' : ''); el.dataset.id = v.id; el.tabIndex = 0;
+  el.innerHTML = changes.map(([, s, a, b]) => `<p class="chg">${esc(changeText(s, a, b))}</p>`).join('') + cardHTML(v);
+  return el;
+}
+function renderNews(){
+  const main = $('#nMain'); main.replaceChildren();
+  let total = 0;
+  const add = (tag, cls, text) => { const el = document.createElement(tag); el.className = cls; if (text) el.textContent = text; main.append(el); return el; };
+  for (const {d, ch} of NEWS?.days || []){
+    const shown = ch.filter(([, s, a, b]) => SVC[s] && st.svc.includes(s) && (st.rent || a === 'sub' || b === 'sub'));
+    if (!shown.length) continue;
+    total += shown.length;
+    add('h2', 'day', new Date(d + 'T12:00:00').toLocaleDateString('pt-BR', {weekday:'long', day:'numeric', month:'long'}));
+    for (const [title, is] of GROUPS){
+      const per = new Map();
+      for (const c of shown) if (is(c[2], c[3])) per.set(c[0], [...(per.get(c[0]) || []), c]);
+      if (!per.size) continue;
+      add('h3', 'grp', `${title} (${per.size})`);
+      add('div', 'grid').append(...[...per].map(([id, cs]) => newsCard(id, cs)));
+    }
+  }
+  $('#nCount').textContent = `${total} mudanças nos últimos 30 dias`;
+  if (!total) add('p', 'empty', NEWS ? 'Nenhuma novidade nos serviços selecionados.' : 'As novidades ainda não foram geradas.');
+}
+
 /* ---------- rotas e carga ---------- */
 function route(){
-  const h = location.hash || '#filmes', isD = h.startsWith('#diretor');
-  $('#viewF').hidden = isD; $('#viewD').hidden = !isD;
-  $('#tabF').toggleAttribute('aria-current', !isD); $('#tabD').toggleAttribute('aria-current', isD);
+  const h = location.hash || '#filmes', isD = h.startsWith('#diretor'), isN = h === '#novidades';
+  $('#viewF').hidden = isD || isN; $('#viewD').hidden = !isD; $('#viewN').hidden = !isN;
+  $('#tabF').toggleAttribute('aria-current', !isD && !isN); $('#tabD').toggleAttribute('aria-current', isD); $('#tabN').toggleAttribute('aria-current', isN);
   if (!FILMS.length) return;
-  if (h.startsWith('#diretor-')) renderDirector(h.slice(9)); else if (isD) renderDirectors(); else renderFilms();
+  if (h.startsWith('#diretor-')) renderDirector(h.slice(9)); else if (isD) renderDirectors(); else if (isN) renderNews(); else renderFilms();
 }
 addEventListener('hashchange', () => { window.scrollTo(0, 0); route();
   // Na TV o elemento focado some quando a tela é refeita; leva o foco direto ao primeiro filme/diretor (ou ao "Voltar").
@@ -398,6 +448,7 @@ async function start(){
   route();
   try {
     const [a, b] = await Promise.all(['data/filmes.json', 'data/diretores.json'].map(u => fetch(window.SO_DATA_BASE + u, {cache:'no-cache'}).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })));
+    NEWS = await fetch(window.SO_DATA_BASE + 'data/mudancas.json', {cache:'no-cache'}).then(r => r.ok ? r.json() : null).catch(() => null);
     FILMS = a.films; DIRS = b.directors; EXTRAS = b.extras || {};
     for (const f of FILMS) byId.set(f.id, f);
     for (const [id, f] of Object.entries(EXTRAS)) if (!byId.has(+id)) byId.set(+id, f);

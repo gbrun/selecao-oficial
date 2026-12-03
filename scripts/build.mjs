@@ -5,6 +5,7 @@
 // Uso: TMDB_KEY=... OMDB_KEY=... node scripts/build.mjs
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {diff, merge, acompanhados} from './mudancas.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const OUT = path.join(ROOT, 'public/data');
@@ -157,10 +158,10 @@ async function tmdb(p, params = {}) {
     if (r.status === 401) { const e = new Error('O TMDB recusou a chave (TMDB_KEY).'); e.fatal = true; throw e; }
     if (r.status === 404) return null;
     if (r.status === 429 || r.status >= 500) { await sleep(1000 * (a + 1)); continue; }
-    if (!r.ok) return null;
+    if (!r.ok) return undefined;
     return r.json();
   }
-  return null;
+  return undefined;   // falhou (diferente de 404, que é null)
 }
 // Melhor trailer do YouTube: oficial, em português primeiro, depois inglês, depois o resto.
 function pickTrailer(d) {
@@ -178,7 +179,7 @@ const movies = new Map();
 function movie(id) { if (!movies.has(id)) movies.set(id, fetchMovie(id)); return movies.get(id); }
 async function fetchMovie(id) {
   const d = await tmdb(`/movie/${id}`, {language: 'pt-BR', append_to_response: 'watch/providers,videos', include_video_language: 'pt,en,null'});
-  if (!d) return null;
+  if (!d) return d;
   const br = d['watch/providers']?.results?.BR, prov = {};
   if (br) for (const [list, kind] of [['flatrate', 'sub'], ['ads', 'sub'], ['free', 'sub'], ['rent', 'rent'], ['buy', 'rent']])
     for (const p of br[list] || []) { const s = svcOf(p); if (s) prov[s] = (kind === 'sub' || prov[s] === 'sub') ? 'sub' : 'rent'; }
@@ -239,8 +240,19 @@ async function main() {
   const byTmdb = new Map(wd.map(f => [f.tmdb, f]));
 
   // 2. streaming no Brasil para todos os filmes premiados/indicados
-  let n = 0;
-  await pool(wd, 20, async f => { f.rec = await movie(f.tmdb); if (++n % 1000 === 0) log(`TMDB: ${n}/${wd.length}`); });
+  // Se a consulta de um filme falhar, mantém o registro anterior: falha não é saída do catálogo.
+  const prev = await readJSON(path.join(OUT, 'filmes.json'), null);
+  const before = new Map((prev?.films || []).map(f => [f.id, f]));
+  let n = 0, failed = 0;
+  const unknown = [];
+  await pool(wd, 20, async f => {
+    try { f.rec = await movie(f.tmdb); }
+    catch (e) { if (e.fatal) throw e; console.warn('  aviso:', e.message); }
+    if (f.rec === undefined) { failed++; f.rec = before.get(f.tmdb); if (!f.rec) unknown.push(f.tmdb); }
+    if (++n % 1000 === 0) log(`TMDB: ${n}/${wd.length}`);
+  });
+  if (failed) log(`TMDB: ${failed} consultas falharam; mantidos os dados anteriores desses filmes`);
+  if (failed > wd.length * 0.2) throw new Error('O TMDB falhou em mais de 20% dos filmes; mantendo os dados anteriores.');
   const films = wd.filter(f => f.rec?.ok).map(f => ({...f.rec, en: f.en, nf: f.nf, lk: f.lk, aw: f.aw,
     d: f.dirs.map(d => d.n).filter(Boolean), dk: f.dirs.map(d => d.t ? 't' + d.t : 'q' + d.q)}));
   log(`TMDB: ${films.length} de ${wd.length} disponíveis no Brasil`);
@@ -291,11 +303,18 @@ async function main() {
   films.forEach(rate); Object.values(extras).forEach(rate);
 
   // 5. trava de segurança: não sobrescreve um catálogo bom com um quebrado
-  const prev = await readJSON(path.join(OUT, 'filmes.json'), null);
   if (prev && films.length < prev.films.length * 0.5) throw new Error(`Só ${films.length} filmes (antes ${prev.films.length}); mantendo os dados anteriores.`);
   const updated = new Date().toISOString();
   await writeJSON(path.join(OUT, 'filmes.json'), {updated, films});
   await writeJSON(path.join(OUT, 'diretores.json'), {updated, directors, extras});
+
+  // 6. o que entrou e saiu do streaming desde a rodada anterior
+  const histPath = path.join(OUT, 'mudancas.json');
+  const hist = await readJSON(histPath, null);
+  const {tracked, pending} = acompanhados(new Set((snap?.films || []).map(f => f.tmdb)), hist?.pending || [], unknown);
+  const changes = prev ? diff(prev.films, films, tracked, new Set(wd.map(f => f.tmdb))) : [];
+  await writeJSON(histPath, {...merge(hist, changes, updated), pending});
+  log(`Novidades: ${changes.length} mudanças de streaming`);
   log(`Pronto em ${Math.round((Date.now() - t0) / 1000)}s`);
 }
 main().catch(e => { console.error('ERRO:', e.message); process.exit(1); });
