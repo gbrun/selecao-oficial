@@ -176,8 +176,10 @@ function svcOf(p) {
   return null;
 }
 const castOf = d => [...(d.credits?.cast || [])].sort((a, b) => a.order - b.order).slice(0, 6).map(c => c.name);
-// Classificação indicativa no Brasil (L, 10, 12, 14, 16, 18).
-const certOf = d => (d.release_dates?.results || []).find(r => r.iso_3166_1 === 'BR')?.release_dates.map(r => r.certification).find(Boolean) || null;
+// Classificação indicativa no Brasil. O TMDB traz texto livre ("14 anos", "Livre", "PG"):
+// fica só o que for da escala brasileira (L, 10, 12, 14, 16, 18).
+const rating = c => /\b(1[02468])\b/.exec(c)?.[1] || (/\b(l|livre)\b/i.test(c) ? 'L' : null);
+const certOf = d => (d.release_dates?.results || []).find(r => r.iso_3166_1 === 'BR')?.release_dates.map(r => rating(r.certification || '')).find(Boolean) || null;
 const movies = new Map();
 function movie(id) { if (!movies.has(id)) movies.set(id, fetchMovie(id)); return movies.get(id); }
 async function fetchMovie(id) {
