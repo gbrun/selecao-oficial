@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 180   # a primeira coleta do Wikidata passa de 1h; depois a cópia semanal evita isso
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -56,5 +56,15 @@ jobs:
         with:
           path: public
 
+      # O artefato recém-enviado às vezes ainda não aparece para o deploy
+      # ("Found 0 artifact(s)"): espera um pouco e tenta mais uma vez.
       - id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+
+      - id: deploy_retry
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
