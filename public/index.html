@@ -45,13 +45,13 @@ h1 i{font-weight:500;color:var(--gold)}
 main{padding:20px max(4vw,16px) 60px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,44vw),1fr));gap:26px 18px}
 .card{cursor:pointer;display:flex;flex-direction:column;gap:8px}
-.card.off{opacity:.42;cursor:default}
+.card.off{opacity:.42}
 .poster{position:relative;aspect-ratio:2/3;border-radius:6px;overflow:hidden;background:var(--panel);box-shadow:0 10px 24px rgba(0,0,0,.45)}
 .poster img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s}
 .poster .ph{position:absolute;inset:0;display:grid;place-items:center;padding:12px;text-align:center;font:500 18px/1.2 "Bodoni Moda",serif;color:var(--mut)}
 .syn{position:absolute;inset:0;background:linear-gradient(180deg,rgba(20,6,10,.55),rgba(20,6,10,.96) 40%);padding:14px;font-size:13.5px;line-height:1.45;overflow:auto;opacity:0;transition:opacity .25s}
 .syn small{display:block;color:var(--gold);margin-top:8px;font-weight:600}
-.card:hover .syn,.card:focus-within .syn,.card.peek .syn{opacity:1}
+.card:hover .syn,.card:focus-within .syn{opacity:1}
 .card:hover .poster img{transform:scale(1.04)}
 .aw-flag{position:absolute;top:8px;left:8px;background:rgba(20,6,10,.85);color:var(--gold);border-radius:4px;padding:2px 7px;font-size:12px;font-weight:700;display:flex;gap:4px;align-items:center}
 .yr{font-size:13px;color:var(--mut)}
@@ -103,8 +103,17 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-
 .day{font:700 28px/1.2 "Bodoni Moda",serif;margin:34px 0 4px}.day:first-child{margin-top:0}
 .grp{font-size:15px;color:var(--gold);margin:18px 0 12px}
 .chg{margin:0;font-size:13px;font-weight:700;color:var(--gold)}
-.card.gone .poster{opacity:.45}
 .tv .chg{font-size:17px}.tv .grp{font-size:22px}
+/* Ficha do filme */
+.cert{display:inline-block;min-width:22px;text-align:center;border-radius:4px;padding:0 5px;font-weight:700;font-size:12px;background:#555;color:#fff;vertical-align:1px}
+.cert[data-c=L]{background:#00843d}.cert[data-c="10"]{background:#0071bb}.cert[data-c="12"]{background:#f2c200;color:#000}.cert[data-c="14"]{background:#e97100}.cert[data-c="16"]{background:#d2232a}.cert[data-c="18"]{background:#000;border:1px solid #fff}
+#fdlg{max-width:min(980px,96vw);width:96vw;max-height:92vh;overflow:auto}
+.ficha{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:24px;align-items:start}
+.ficha img{width:100%;border-radius:6px;display:block}
+.ficha>div{display:flex;flex-direction:column;gap:10px}
+.ficha h2{margin:0}.ficha p{margin:0}.ficha .syntext{color:var(--ink);font-size:16px}
+.tv #fdlg{max-width:92vw;width:92vw}.tv .ficha .syntext{font-size:22px}.tv .cert{font-size:16px}
+@media(max-width:600px){.ficha{grid-template-columns:minmax(0,1fr)}.ficha>img{max-width:180px}}
 /* Trailer */
 .tbtn{align-self:flex-start;background:none;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:12px;font-weight:600;cursor:pointer}
 .tbtn:hover{border-color:var(--gold);color:var(--gold)}
@@ -114,7 +123,7 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-
 /* Modo TV: leitura a 3 metros, foco bem visível, sem hover */
 .tv{font-size:20px}.tv .grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:36px 26px}.tv .dgrid{grid-template-columns:repeat(6,minmax(0,1fr))}
 .tv .card h3{font-size:24px}.tv .alt,.tv .aw,.tv .yr,.tv .rat{font-size:17px}.tv .pv,.tv .tbtn{font-size:16px;padding:6px 14px}
-.tv .filters{position:static}.tv .syn{display:none}
+.tv .filters{position:static}.tv .syn{display:none}.tv .card .tbtn{display:none}.tv .card .pv{pointer-events:none}
 .tv :focus{outline:4px solid var(--gold)!important;outline-offset:3px}
 .tv .card:focus{outline:none!important}.tv .card:focus .poster{outline:4px solid var(--gold);outline-offset:4px}
 .toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--gold);border-radius:12px;padding:16px 26px;font-size:22px;z-index:20;max-width:80vw;text-align:center}
@@ -165,6 +174,8 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-
 </section>
 <p class="foot">Prêmios: Wikidata. Streaming no Brasil, capas e sinopses: TMDB (dados JustWatch). Notas: OMDb. Atualizado todo dia de madrugada. Estatística de visitas sem cookies (Cloudflare).</p>
 
+<dialog id="fdlg" aria-label="Detalhes do filme"><div id="fBody"></div>
+  <div class="row"><button class="btn ghost" id="fclose" type="button">Fechar</button></div></dialog>
 <dialog id="tdlg" aria-label="Trailer"><iframe class="frame" id="tfr" title="Trailer" allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
   <div class="row"><a class="btn ghost" id="tyt" target="_blank" rel="noopener" href="#">Abrir no YouTube</a><button class="btn" id="tclose" type="button">Fechar</button></div></dialog>
 <script>window.SO_DATA_BASE = window.SO_DATA_BASE || '';</script>
@@ -198,20 +209,25 @@ function ratingHTML(v){
   if (!v.im && !v.rot && v.va && v.vc > 20) h += `<span class="tm" title="Nota TMDB; IMDb ainda não carregado">TMDB ${v.va}</span>`;
   return h;
 }
+const certHTML = v => v.cert ? `<span class="cert" data-c="${esc(v.cert)}" title="Classificação indicativa">${esc(v.cert)}</span>` : '';
+const awardLi = a => `<li class="${a.w ? 'w' : ''}">${a.w ? LAUREL : DOT}<span>${esc(FESTS[a.f])} · ${esc(a.a)}${a.y ? ' ' + a.y : ''}${a.w ? '' : ' (indicação)'}</span></li>`;
+const sortedAwards = v => [...(v.aw || [])].sort((a,b) => b.w - a.w || (b.y||0) - (a.y||0));
+const provHTML = v => provOrder(v).map(k => `<a class="pv ${v.prov[k]}" data-s="${k}" style="--c:${SVC[k].c}" href="${esc(SVC[k].url(v, v.t || v.ot))}" target="_blank" rel="noopener">${SVC[k].n}${v.prov[k] === 'rent' ? ' · aluguel' : ''}</a>`).join('');
 function cardHTML(v){
   const showEn = v.ol !== 'en' && v.en && v.en !== v.ot, showBr = v.t && v.t !== v.ot && v.t !== v.en;
-  const aw = [...(v.aw || [])].sort((a,b) => b.w - a.w || (b.y||0) - (a.y||0)), wins = aw.filter(a => a.w).length;
-  const awLi = aw.slice(0,3).map(a => `<li class="${a.w ? 'w' : ''}">${a.w ? LAUREL : DOT}<span>${esc(FESTS[a.f])} · ${esc(a.a)}${a.y ? ' ' + a.y : ''}${a.w ? '' : ' (indicação)'}</span></li>`).join('')
+  const aw = sortedAwards(v), wins = aw.filter(a => a.w).length;
+  const awLi = aw.slice(0,3).map(awardLi).join('')
     + (aw.length > 3 ? `<li><span>+ ${aw.length - 3} outros</span></li>` : '');
-  const prov = provOrder(v).map(k => `<a class="pv ${v.prov[k]}" data-s="${k}" style="--c:${SVC[k].c}" href="${esc(SVC[k].url(v, v.t || v.ot))}" target="_blank" rel="noopener">${SVC[k].n}${v.prov[k] === 'rent' ? ' · aluguel' : ''}</a>`).join('');
+  const prov = provHTML(v);
   const img = v.p ? `<img loading="lazy" alt="" src="https://image.tmdb.org/t/p/w342${v.p}">` : `<div class="ph">${esc(v.ot || v.t)}</div>`;
   return `<div class="poster">${img}${wins ? `<span class="aw-flag">${LAUREL}${wins}</span>` : ''}
       <div class="syn">${esc(v.ov || 'Sinopse indisponível.')}${v.g?.length ? `<small>${esc(v.g.join(' · '))}</small>` : ''}</div></div>
-    <div class="yr">${v.y || '—'}${v.rt ? ' · ' + v.rt + ' min' : ''}</div>
+    <div class="yr">${v.y || '—'}${v.rt ? ' · ' + v.rt + ' min' : ''} ${certHTML(v)}</div>
     <h3>${esc(v.ot || v.t)}</h3>
     ${showEn ? `<p class="alt">Em inglês: <em>${esc(v.en)}</em></p>` : ''}
     ${showBr ? `<p class="alt">No Brasil: <em>${esc(v.t)}</em></p>` : ''}
     ${v.d?.length ? `<p class="alt">Direção: ${esc(v.d.join(', '))}</p>` : ''}
+    ${v.cast?.length ? `<p class="alt">Elenco: ${esc(v.cast.slice(0,3).join(', '))}</p>` : ''}
     <div class="rat">${ratingHTML(v)}</div>
     ${awLi ? `<ul class="aw">${awLi}</ul>` : ''}
     ${v.tr ? `<button type="button" class="tbtn" data-tr="${esc(v.tr)}">▶ Trailer</button>` : ''}
@@ -224,19 +240,38 @@ function cardEl(v){
   if (!el){ el = document.createElement('article'); el.className = 'card' + (v.ok === 0 ? ' off' : ''); el.dataset.id = v.id; el.tabIndex = 0; el.innerHTML = cardHTML(v); cardEls.set(v.id, el); }
   return el;
 }
-function openCard(el, ev){
-  if (ev.target.closest('a, button')) return;
-  const v = views.get(+el.dataset.id); if (!v || v.ok === 0) return;
-  if (TV){ const k = provOrder(v)[0]; if (k) tvLaunch(k, v); return; }
-  if (matchMedia('(hover: none)').matches && !el.classList.contains('peek')){ document.querySelectorAll('.card.peek').forEach(c => c.classList.remove('peek')); el.classList.add('peek'); return; }
-  const k = provOrder(v)[0]; if (k) window.open(SVC[k].url(v, v.t || v.ot), '_blank', 'noopener');
+function fichaHTML(v){
+  const titles = [v.t && v.t !== v.ot ? `No Brasil: <em>${esc(v.t)}</em>` : '', v.en && v.en !== v.ot && v.en !== v.t ? `Em inglês: <em>${esc(v.en)}</em>` : ''].filter(Boolean);
+  const prov = provHTML(v), aw = sortedAwards(v);
+  // Ações no topo: na TV elas ficam visíveis enquanto as setas ↑↓ rolam o texto.
+  return `<div class="ficha" data-id="${v.id}">${v.p ? `<img alt="" src="https://image.tmdb.org/t/p/w342${v.p}">` : '<span></span>'}<div>
+    <h2>${esc(v.ot || v.t)}</h2>
+    ${titles.map(t => `<p class="alt">${t}</p>`).join('')}
+    <div class="yr">${[v.y || '—', v.rt ? v.rt + ' min' : '', esc((v.g || []).join(', '))].filter(Boolean).join(' · ')} ${certHTML(v)}</div>
+    <div class="prov">${v.tr ? `<button type="button" class="tbtn" data-tr="${esc(v.tr)}">▶ Trailer</button>` : ''}${prov}</div>
+    ${prov ? '' : '<p class="alt">Fora dos seis serviços no Brasil</p>'}
+    <div class="rat">${ratingHTML(v)}</div>
+    <p class="syntext">${esc(v.ov || 'Sinopse indisponível.')}</p>
+    ${v.d?.length ? `<p class="alt">Direção: <em>${esc(v.d.join(', '))}</em></p>` : ''}
+    ${v.cast?.length ? `<p class="alt">Elenco: <em>${esc(v.cast.join(', '))}</em></p>` : ''}
+    ${aw.length ? `<ul class="aw">${aw.map(awardLi).join('')}</ul>` : ''}</div></div>`;
 }
+let fichaFrom = null;
+function openCard(el, ev){
+  if (ev.target.closest('a, button') && !TV) return;
+  const v = views.get(+el.dataset.id); if (!v) return;
+  fichaFrom = el; $('#fBody').innerHTML = fichaHTML(v); $('#fdlg').showModal(); $('#fdlg').scrollTop = 0;
+  ($('#fBody .tbtn') || $('#fBody .pv') || $('#fclose')).focus({preventScroll: true});
+}
+$('#fclose').addEventListener('click', () => $('#fdlg').close());
+$('#fdlg').addEventListener('close', () => fichaFrom?.focus?.({preventScroll: true}));
+$('#fdlg').addEventListener('click', e => { if (e.target === $('#fdlg')) $('#fdlg').close(); });
 document.addEventListener('click', e => {
   const tb = e.target.closest('.tbtn'); if (tb){ playTrailer(tb.dataset.tr, tb); return; }
   const pv = e.target.closest('.pv');
-  if (pv && TV){ e.preventDefault(); const v = views.get(+pv.closest('.card').dataset.id); if (v) tvLaunch(pv.dataset.s, v); return; }
+  if (pv && TV && pv.closest('#fdlg')){ e.preventDefault(); const v = views.get(+pv.closest('[data-id]').dataset.id); if (v) tvLaunch(pv.dataset.s, v); return; }
   const c = e.target.closest('.card'); if (c) openCard(c, e); });
-document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.keyCode === 13) && e.target.classList?.contains('card')) openCard(e.target, e); });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.keyCode === 13) && e.target.classList?.contains('card')){ e.preventDefault(); openCard(e.target, e); } });
 
 /* ---------- trailer ---------- */
 let trFrom = null;
@@ -251,11 +286,12 @@ $('#tdlg').addEventListener('close', () => { $('#tfr').src = 'about:blank'; trFr
 $('#tdlg').addEventListener('click', e => { if (e.target === $('#tdlg')) $('#tdlg').close(); });
 
 /* ---------- modo TV (app Tizen na Samsung; ?tv=1 simula no navegador) ---------- */
-const BUILD = 'v5';
+const BUILD = 'v6';
 const TV = !!window.tizen || /[?&]tv=1/.test(location.search);
 if (TV) document.documentElement.classList.add('tv');
 function toast(msg, ms = 6000){
-  let t = $('.toast'); if (!t){ t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
+  let t = $('.toast'); if (!t){ t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); }
+  ($('#fdlg').open ? $('#fdlg') : document.body).append(t);   // o diálogo cobre tudo o que está fora dele
   t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms);
 }
 const TV_APP = {netflix:/netflix/i, prime:/prime video/i, disney:/disney/i, hbo:/hbo max|^max$/i, apple:/^apple tv/i, google:/^youtube$/i};
@@ -288,12 +324,17 @@ async function tvLaunch(k, v){
   catch { plain(); }
 }
 function navTargets(){
-  const root = $('#tdlg').open ? $('#tdlg') : document;
-  return [...root.querySelectorAll('.tabs a, .filters input, .filters select, .filters button, .filters label.chk input, .back, .card, .card .pv, .card .tbtn, .dcard, #tclose, #tyt')]
+  const root = $('#tdlg').open ? $('#tdlg') : $('#fdlg').open ? $('#fdlg') : document;
+  return [...root.querySelectorAll('.tabs a, .filters input, .filters select, .filters button, .filters label.chk input, .back, .card, .dcard, #fBody .tbtn, #fBody .pv, #fclose, #tclose, #tyt')]
     .filter(el => el.offsetParent !== null && !el.closest('[hidden]'));
 }
 function tvMove(dir){
   const cur = document.activeElement, els = navTargets();
+  if ($('#fdlg').open && !$('#tdlg').open){   // ficha: ↑↓ rolam o texto, ←→ percorrem os botões
+    if (dir === 'up' || dir === 'down') $('#fdlg').scrollBy({top: dir === 'down' ? 220 : -220, behavior: 'smooth'});
+    else els[(els.indexOf(cur) + (dir === 'right' ? 1 : els.length - 1)) % els.length]?.focus();
+    return;
+  }
   if (!els.includes(cur)){ (els.find(el => el.matches('.card, .dcard')) || els[0])?.focus(); return; }   // só entre os visíveis: a lista de filmes escondida também tem .card
   const r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, h = dir === 'left' || dir === 'right';
   let best = null, score = Infinity;
@@ -325,7 +366,8 @@ if (TV) addEventListener('keydown', e => {
     e.preventDefault(); tvMove(dir); return;
   }
   if (e.keyCode === 10009 || e.key === 'Escape' || e.key === 'Backspace' && !document.activeElement?.matches?.('input')){   // Voltar
-    if ($('#tdlg').open){ $('#tdlg').close(); return; }
+    const dlg = [$('#tdlg'), $('#fdlg')].find(d => d.open);
+    if (dlg){ e.preventDefault(); dlg.close(); return; }   // sem preventDefault, o Esc fecharia também o diálogo de baixo
     if (location.hash && location.hash !== '#filmes'){ history.back(); return; }
     if (bridge) window.parent.postMessage({so: 'tv', op: 'exit'}, '*'); else try { tizen.application.getCurrentApplication().exit(); } catch {}
   }
@@ -395,11 +437,10 @@ $('#dOff').addEventListener('change', () => route());
 
 /* ---------- novidades ---------- */
 let NEWS = null;   // data/mudancas.json
-const GROUPS = [['Entraram', (a, b) => !a], ['Saíram', (a, b) => !b], ['Mudaram de modalidade', (a, b) => a && b]];
+const GROUPS = [['Entraram', a => !a], ['Mudaram de modalidade', a => a]];
 function changeText(s, from, to){
   const n = SVC[s].n, kind = k => k === 'rent' ? ' (aluguel/compra)' : ' (assinatura)';
   if (!from) return `Entrou: ${n}${kind(to)}`;
-  if (!to) return `Saiu: ${n}${kind(from)}`;
   return `${n}: ${to === 'sub' ? 'agora na assinatura' : 'agora só aluguel/compra'}`;
 }
 // Cartão próprio (sem o cache de cardEl): o mesmo filme pode aparecer em mais de um dia.
@@ -407,7 +448,7 @@ function newsCard(id, changes){
   const v = byId.get(id) || {...NEWS.films[id], prov: {}};
   views.set(v.id, v);
   const el = document.createElement('article');
-  el.className = 'card' + (changes.every(c => !c[3]) ? ' gone' : ''); el.dataset.id = v.id; el.tabIndex = 0;
+  el.className = 'card'; el.dataset.id = v.id; el.tabIndex = 0;
   el.innerHTML = changes.map(([, s, a, b]) => `<p class="chg">${esc(changeText(s, a, b))}</p>`).join('') + cardHTML(v);
   return el;
 }
@@ -416,13 +457,14 @@ function renderNews(){
   let total = 0;
   const add = (tag, cls, text) => { const el = document.createElement(tag); el.className = cls; if (text) el.textContent = text; main.append(el); return el; };
   for (const {d, ch} of NEWS?.days || []){
-    const shown = ch.filter(([, s, a, b]) => SVC[s] && st.svc.includes(s) && (st.rent || a === 'sub' || b === 'sub'));
+    // Só o que ainda está disponível no serviço, na modalidade anunciada.
+    const shown = ch.filter(([id, s, , b]) => b && SVC[s] && st.svc.includes(s) && byId.get(id)?.prov?.[s] === b && (st.rent || b === 'sub'));
     if (!shown.length) continue;
     total += shown.length;
     add('h2', 'day', new Date(d + 'T12:00:00').toLocaleDateString('pt-BR', {weekday:'long', day:'numeric', month:'long'}));
     for (const [title, is] of GROUPS){
       const per = new Map();
-      for (const c of shown) if (is(c[2], c[3])) per.set(c[0], [...(per.get(c[0]) || []), c]);
+      for (const c of shown) if (is(c[2])) per.set(c[0], [...(per.get(c[0]) || []), c]);
       if (!per.size) continue;
       add('h3', 'grp', `${title} (${per.size})`);
       add('div', 'grid').append(...[...per].map(([id, cs]) => newsCard(id, cs)));
@@ -440,7 +482,7 @@ function route(){
   if (!FILMS.length) return;
   if (h.startsWith('#diretor-')) renderDirector(h.slice(9)); else if (isD) renderDirectors(); else if (isN) renderNews(); else renderFilms();
 }
-addEventListener('hashchange', () => { window.scrollTo(0, 0); route();
+addEventListener('hashchange', () => { fichaFrom = null; $('#fdlg').close(); window.scrollTo(0, 0); route();
   // Na TV o elemento focado some quando a tela é refeita; leva o foco direto ao primeiro filme/diretor (ou ao "Voltar").
   if (TV) setTimeout(() => { const els = navTargets(); (els.find(el => el.matches('.card, .dcard')) || els.find(el => el.matches('.back')) || els[0])?.focus({preventScroll: true}); }, 60); });
 

@@ -175,10 +175,13 @@ function svcOf(p) {
   for (const [k, s] of Object.entries(SVC)) if (s.re.test(p.provider_name)) return k;
   return null;
 }
+const castOf = d => [...(d.credits?.cast || [])].sort((a, b) => a.order - b.order).slice(0, 6).map(c => c.name);
+// Classificação indicativa no Brasil (L, 10, 12, 14, 16, 18).
+const certOf = d => (d.release_dates?.results || []).find(r => r.iso_3166_1 === 'BR')?.release_dates.map(r => r.certification).find(Boolean) || null;
 const movies = new Map();
 function movie(id) { if (!movies.has(id)) movies.set(id, fetchMovie(id)); return movies.get(id); }
 async function fetchMovie(id) {
-  const d = await tmdb(`/movie/${id}`, {language: 'pt-BR', append_to_response: 'watch/providers,videos', include_video_language: 'pt,en,null'});
+  const d = await tmdb(`/movie/${id}`, {language: 'pt-BR', append_to_response: 'watch/providers,videos,credits,release_dates', include_video_language: 'pt,en,null'});
   if (!d) return d;
   const br = d['watch/providers']?.results?.BR, prov = {};
   if (br) for (const [list, kind] of [['flatrate', 'sub'], ['ads', 'sub'], ['free', 'sub'], ['rent', 'rent'], ['buy', 'rent']])
@@ -189,7 +192,7 @@ async function fetchMovie(id) {
   return {id, ok: ok ? 1 : 0, t: d.title, ot: d.original_title, ol: d.original_language,
     y: d.release_date ? +d.release_date.slice(0, 4) : null, rt: d.runtime || null, p: d.poster_path || null,
     ov: ok ? ov : (d.overview || ''), g: (d.genres || []).map(g => g.name), imdb: d.imdb_id || null,
-    va: d.vote_average ? +d.vote_average.toFixed(1) : null, vc: d.vote_count || 0, tr: pickTrailer(d), prov};
+    va: d.vote_average ? +d.vote_average.toFixed(1) : null, vc: d.vote_count || 0, tr: pickTrailer(d), cast: castOf(d), cert: certOf(d), prov};
 }
 
 /* ---------------- OMDb (incremental) ---------------- */
