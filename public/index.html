@@ -81,6 +81,7 @@ main{padding:20px max(4vw,16px) 60px}
 .dcard .face{aspect-ratio:4/5;border-radius:50% 50% 6px 6px;overflow:hidden;background:var(--panel);display:grid;place-items:center;font:500 40px "Bodoni Moda",serif;color:var(--mut)}
 .dcard .face img{width:100%;height:100%;object-fit:cover;filter:grayscale(.35)}
 .dcard:hover .face img{filter:none}
+.dcard.none{cursor:default}.dcard.none>*{opacity:.4}.dcard.none>p:last-child{opacity:1}.dcard.none .face img,.dcard.none:hover .face img{filter:grayscale(1)}
 .dcard h3{font:600 19px/1.15 "Bodoni Moda",serif;margin:0}
 .dcard p{margin:0;font-size:13px;color:var(--mut)}
 .dhead{display:grid;grid-template-columns:160px minmax(0,1fr);gap:24px;align-items:start;margin-bottom:28px}
@@ -285,7 +286,7 @@ $('#tdlg').addEventListener('close', () => { $('#tfr').src = 'about:blank'; trFr
 $('#tdlg').addEventListener('click', e => { if (e.target === $('#tdlg')) $('#tdlg').close(); });
 
 /* ---------- modo TV (app Tizen na Samsung; ?tv=1 simula no navegador) ---------- */
-const BUILD = 'v10';
+const BUILD = 'v11';
 const TV = !!window.tizen || /[?&]tv=1/.test(location.search);
 if (TV) document.documentElement.classList.add('tv');
 function toast(msg, ms = 6000){
@@ -324,7 +325,7 @@ async function tvLaunch(k, v){
 }
 function navTargets(){
   const root = $('#tdlg').open ? $('#tdlg') : $('#fdlg').open ? $('#fdlg') : document;
-  return [...root.querySelectorAll('.tabs a, .filters input, .filters select, .filters button, .filters label.chk input, .back, .card, .dcard, #fBody .tbtn, #fBody .pv, #fclose, #tclose, #tyt')]
+  return [...root.querySelectorAll('.tabs a, .filters input, .filters select, .filters button, .filters label.chk input, .back, .card, .dcard[href], #fBody .tbtn, #fBody .pv, #fclose, #tclose, #tyt')]
     .filter(el => el.offsetParent !== null && !el.closest('[hidden]'));
 }
 function tvMove(dir){
@@ -341,7 +342,8 @@ function tvMove(dir){
     if (el === cur) continue;
     const b = el.getBoundingClientRect(), dx = b.left + b.width / 2 - cx, dy = b.top + b.height / 2 - cy;
     if (!({right: dx > 8, left: dx < -8, down: dy > 8, up: dy < -8})[dir]) continue;
-    const sc = h ? Math.abs(dx) + Math.abs(dy) * 4 : Math.abs(dy) + Math.abs(dx) * 2;
+    const rows = el.matches('.dcard') && cur.matches('.dcard');   // entre retratos, a fileira mais próxima vem primeiro
+    const sc = h ? Math.abs(dx) + Math.abs(dy) * 4 : rows ? Math.abs(dy) * 10 + Math.abs(dx) : Math.abs(dy) + Math.abs(dx) * 2;
     if (sc < score){ score = sc; best = el; }
   }
   // Subindo para as abas, cai sempre na aba atual.
@@ -421,10 +423,13 @@ function renderDirectors(){
     avail:(a,b) => av.get(b.k) - av.get(a.k) || wins(a,b), name:(a,b) => a.n.localeCompare(b.n, 'pt')}[S];
   const list = DIRS.filter(d => (!Q || d.n.toLowerCase().includes(Q)) && (S !== 'rising' || d.rising) && (!P || d.per?.[P])).sort(by);
   $('#dCount').textContent = `${plural(list.length, 'diretor', 'diretores')} · contam só prêmios de direção e filme`;
-  $('#dMain').innerHTML = list.length ? `<div class="dgrid">${list.map(d => `<a class="dcard" href="#diretor-${esc(d.k)}"><div class="face">${face(d,'w300')}</div>
+  $('#dMain').innerHTML = list.length ? `<div class="dgrid">${list.map(d => {
+    // Sem nada para mostrar na página dele: sem link.
+    const open = av.get(d.k) || ($('#dOff').checked && d.films.some(id => byId.get(id)?.ok === 0));
+    return `<${open ? `a class="dcard" href="#diretor-${esc(d.k)}"` : 'div class="dcard none" aria-disabled="true"'}><div class="face">${face(d,'w300')}</div>
       <h3>${esc(d.n)}</h3><p>${plural(n(d)[0], 'prêmio', 'prêmios')} · ${plural(n(d)[1], 'indicação', 'indicações')}</p>
       ${S === 'rising' ? `<p>Estreia em ${d.debut} · último prêmio ${d.last}</p>` : S === 'recent' ? `<p>${plural(d.recent || 0, 'prêmio', 'prêmios')} nos últimos 5 anos</p>` : ''}
-      <p>${av.get(d.k)} de ${d.films.length} filmes dirigidos nos seus serviços</p></a>`).join('')}</div>` : '<p class="empty">Nenhum diretor encontrado.</p>';
+      <p>${av.get(d.k) ? `${av.get(d.k)} de ${d.films.length} filmes dirigidos nos seus serviços` : '<b>Sem filmes nos seus serviços</b>'}</p></${open ? 'a' : 'div'}>`; }).join('')}</div>` : '<p class="empty">Nenhum diretor encontrado.</p>';
 }
 function renderDirector(k){
   const d = DIRS.find(x => x.k === k);
