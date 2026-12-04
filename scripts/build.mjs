@@ -15,6 +15,7 @@ const OMDB_KEY = (process.env.OMDB_KEY || '').trim();
 const OMDB_BUDGET = +(process.env.OMDB_BUDGET || 950);   // plano grátis: 1.000/dia
 const TOP_DIRECTORS = +(process.env.TOP_DIRECTORS || 100);
 const UA = 'SelecaoOficial/1.0 (catalogo pessoal de filmes de festival; GitHub Actions)';
+const RISING_SINCE = +(process.env.RISING_SINCE || 2015);   // "em ascensão": primeiro longa a partir deste ano
 const DAY = 864e5;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -72,8 +73,10 @@ async function festAwards(labels) {
   const rows = await sparql(`SELECT DISTINCT ?award ?awardLabel WHERE {
     VALUES ?fname { ${labels.map(l => `"${l}"@en`).join(' ')} }
     ?fest rdfs:label ?fname .
-    ?award (wdt:P31|wdt:P279|wdt:P361|wdt:P1027)? ?fest .
-    SERVICE wikibase:label { bd:serviceParam wikibase:language "pt-br,pt,en". }
+    { ?award (wdt:P31|wdt:P279|wdt:P361|wdt:P1027)? ?fest . }
+    # Os prêmios de Cannes (Palma de Ouro etc.) são de uma categoria, e só ela aponta para o festival.
+    UNION { ?cat wdt:P1027 ?fest . ?award wdt:P31 ?cat . }
+    SERVICE wikibase:label { bd:serviceParam wikibase:language "pt-br,pt,en,mul". }
   }`);
   return rows.map(r => ({q: qid(r.award.value), l: r.awardLabel?.value || ''})).filter(a => a.l && !/^Q\d+$/.test(a.l));
 }
@@ -108,7 +111,7 @@ async function enrichFilms(list) {
       OPTIONAL { ?film wdt:P7595 ?dp }
       OPTIONAL { ?film wdt:P8298 ?hb }
       OPTIONAL { ?film wdt:P57 ?dir . OPTIONAL { ?dir wdt:P4985 ?dt } }
-      SERVICE wikibase:label { bd:serviceParam wikibase:language "pt-br,pt,en". }
+      SERVICE wikibase:label { bd:serviceParam wikibase:language "pt-br,pt,en,mul". }
     }`);
     for (const r of rows) {
       const f = films.get(qid(r.film.value)); if (!f) continue;
@@ -262,17 +265,28 @@ async function main() {
     d: f.dirs.map(d => d.n).filter(Boolean), dk: f.dirs.map(d => d.t ? 't' + d.t : 'q' + d.q)}));
   log(`TMDB: ${films.length} de ${wd.length} disponíveis no Brasil`);
 
-  // 3. diretores com mais prêmios e sua filmografia
+  // 3. diretores com mais prêmios, os em ascensão, e a filmografia de cada um
+  const thisYear = new Date().getFullYear(), recentFrom = thisYear - 4;
   const idx = new Map();
   for (const f of wd) for (const d of f.dirs) {
     if (!d.n) continue;
     const k = d.t ? 't' + d.t : 'q' + d.q;
-    let e = idx.get(k); if (!e) { e = {k, n: d.n, t: d.t, wins: 0, noms: 0, ff: 0, fa: 0}; idx.set(k, e); }
+    let e = idx.get(k); if (!e) { e = {k, n: d.n, t: d.t, wins: 0, noms: 0, ff: 0, fa: 0, recent: 0, last: 0, first: 9999}; idx.set(k, e); }
     e.wins += f.aw.filter(a => a.w).length; e.noms += f.aw.filter(a => !a.w).length; e.ff++; if (f.rec?.ok) e.fa++;
+    for (const a of f.aw) {
+      const y = a.y || f.rec?.y;   // parte dos prêmios vem sem data: vale o ano do filme
+      if (a.w && y) { e.last = Math.max(e.last, y); if (y >= recentFrom) e.recent++; }
+    }
+    const fy = f.rec?.y || Math.min(...f.aw.map(a => a.y || 9999));
+    if (fy) e.first = Math.min(e.first, fy);
   }
   const top = [...idx.values()].sort((a, b) => b.wins - a.wins || b.noms - a.noms).slice(0, TOP_DIRECTORS);
-  const extras = {}, festIds = new Set(films.map(f => f.id));
-  await pool(top, 4, async d => {
+  const topKeys = new Set(top.map(d => d.k));
+  // Candidatos a "em ascensão": ao menos um prêmio e nenhum filme premiado anterior a RISING_SINCE.
+  // Isso é só uma peneira; quem decide é a data do primeiro longa na filmografia do TMDB.
+  const pick = [...top, ...[...idx.values()].filter(d => !topKeys.has(d.k) && d.wins && d.first >= RISING_SINCE)];
+  const extras = {}, festIds = new Set(films.map(f => f.id)), chosen = [];
+  await pool(pick, 4, async d => {
     let id = d.t;
     if (!id) {
       const s = await tmdb('/search/person', {query: d.n});
@@ -285,6 +299,18 @@ async function main() {
     const seen = new Set();
     const list = (cr?.crew || []).filter(m => m.job === 'Director' && !seen.has(m.id) && seen.add(m.id))
       .sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0'));
+    // Primeiro longa (60 min ou mais), do mais antigo para o mais novo; curtas não contam como estreia.
+    // Se uma consulta falhar, a estreia fica desconhecida e o diretor não entra como "em ascensão".
+    let debut = null;
+    if (d.first >= RISING_SINCE) for (const m of [...list].reverse()) {
+      if (!m.release_date || Date.parse(m.release_date) > Date.now()) continue;
+      const rec = await movie(m.id);
+      if (rec === undefined) break;
+      if (rec?.rt >= 60) { debut = +m.release_date.slice(0, 4); break; }
+    }
+    d.rising = d.wins > 0 && debut >= RISING_SINCE; d.debut = d.rising ? debut : null;
+    if (!topKeys.has(d.k) && !d.rising) return;
+    chosen.push(d);
     d.id = id; d.ph = p?.profile_path || null; d.bio = bio; d.films = list.map(m => m.id);
     for (const m of list) {
       if (festIds.has(m.id) || extras[m.id]) continue;
@@ -294,8 +320,8 @@ async function main() {
         : {id: m.id, ok: 0, t: m.title, ot: m.original_title, y: m.release_date ? +m.release_date.slice(0, 4) : null, p: m.poster_path || null, ov: m.overview || '', aw: wf?.aw || [], d: [d.n], prov: {}};
     }
   });
-  const directors = top.filter(d => d.id).map(({t, ...d}) => d);
-  log(`Diretores: ${directors.length}, ${Object.keys(extras).length} filmes extras`);
+  const directors = chosen.sort((a, b) => b.wins - a.wins || b.noms - a.noms || a.n.localeCompare(b.n)).map(({t, first, ...d}) => d);
+  log(`Diretores: ${directors.length} (${directors.filter(d => d.rising).length} em ascensão), ${Object.keys(extras).length} filmes extras`);
 
   // 4. notas IMDb / Rotten Tomatoes, aos poucos, dentro da cota diária
   const omdbPath = path.join(CACHE, 'omdb.json');

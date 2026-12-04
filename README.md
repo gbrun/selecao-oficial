@@ -27,7 +27,7 @@ Um robô roda todo dia às **05:47 (Brasília)** no GitHub Actions. Ele consulta
 |---|---|---|
 | Prêmios e indicações, título em inglês, diretores, ID da Netflix | Wikidata | Consultas pequenas, por prêmio. Se falhar, usa a cópia do dia anterior (`data/wikidata.json`). |
 | Streaming no Brasil, capa, sinopse em português, gênero | TMDB (dados da JustWatch) | Todos os filmes, todo dia. |
-| Filmografia dos 100 diretores com mais prêmios | TMDB | Inclui filmes fora de festivais. |
+| Filmografia dos 100 diretores com mais prêmios e dos em ascensão (primeiro longa a partir de 2015, com ao menos um prêmio) | TMDB | Inclui filmes fora de festivais. |
 | IMDb e Rotten Tomatoes | OMDb | Até 950 consultas por dia: primeiro os filmes sem nota, depois as notas com mais de 30 dias. O catálogo completo leva alguns dias para ter todas as notas. |
 
 Travas de segurança: se a coleta trouxer menos da metade dos filmes do dia anterior, o robô para e mantém o site como estava.
@@ -35,7 +35,7 @@ Travas de segurança: se a coleta trouxer menos da metade dos filmes do dia ante
 ## Ajustes
 
 - **Horário**: altere o `cron` em `.github/workflows/atualizar.yml` (o horário é em UTC; Brasília = UTC−3).
-- **Quantidade de diretores**: variável `TOP_DIRECTORS` no passo "Coletar" do workflow.
+- **Quantidade de diretores**: variáveis `TOP_DIRECTORS` e `RISING_SINCE` no passo "Coletar" do workflow.
 - **Rodar localmente**: `TMDB_KEY=... OMDB_KEY=... node scripts/build.mjs`, depois sirva a pasta `public/` (por exemplo, `npx serve public`).
 
 ## Limitações
