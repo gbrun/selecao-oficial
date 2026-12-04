@@ -6,6 +6,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {diff, merge, acompanhados} from './mudancas.mjs';
+import {isAuthorAward, periodOf, topByPeriod} from './diretores.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const OUT = path.join(ROOT, 'public/data');
@@ -13,7 +14,8 @@ const CACHE = path.join(ROOT, 'data');
 const TMDB_KEY = (process.env.TMDB_KEY || '').trim();
 const OMDB_KEY = (process.env.OMDB_KEY || '').trim();
 const OMDB_BUDGET = +(process.env.OMDB_BUDGET || 950);   // plano grátis: 1.000/dia
-const TOP_DIRECTORS = +(process.env.TOP_DIRECTORS || 100);
+const TOP_PER_PERIOD = +(process.env.TOP_PER_PERIOD || 60);   // diretores por período de 20 anos
+const WD_VERSION = 2;   // mude quando a consulta de prêmios mudar: força refazer a cópia do Wikidata
 const UA = 'SelecaoOficial/1.0 (catalogo pessoal de filmes de festival; GitHub Actions)';
 const RISING_SINCE = +(process.env.RISING_SINCE || 2015);   // "em ascensão": primeiro longa a partir deste ano
 const DAY = 864e5;
@@ -64,6 +66,7 @@ async function sparql(query) {
       body: new URLSearchParams({query})
     }).catch(() => null);
     if (r?.ok) return (await r.json()).results.bindings;
+    if (r?.status === 429) { await sleep(1000 * Math.max(65, +r.headers.get('retry-after') || 0)); continue; }
     if (r && [500, 502, 504].includes(r.status) && a >= 1) throw new Error('timeout');
     await sleep(4000 * (a + 1));
   }
@@ -235,13 +238,13 @@ async function main() {
   // Prêmios mudam pouco e o Wikidata é lento (mais de 1h na primeira coleta):
   // só reconsulta se a cópia tiver mais de WD_MAX_AGE_DAYS (padrão 7).
   const maxAge = +(process.env.WD_MAX_AGE_DAYS || 7) * DAY;
-  if (snap && Date.now() - snap.ts < maxAge) { log(`Wikidata: cópia de ${new Date(snap.ts).toISOString().slice(0, 10)} ainda vale, pulando`); wd = snap.films; }
+  if (snap?.v === WD_VERSION && Date.now() - snap.ts < maxAge) { log(`Wikidata: cópia de ${new Date(snap.ts).toISOString().slice(0, 10)} ainda vale, pulando`); wd = snap.films; }
   else { try { wd = await loadWikidata(); } catch (e) { console.warn('Wikidata falhou:', e.message); wd = null; }
     if (wd && snap && wd.length < snap.films.length * 0.8) { console.warn(`Wikidata veio incompleto (${wd.length} vs ${snap.films.length}); usando a cópia anterior`); wd = null; }
-    if (wd) await writeJSON(snapPath, {ts: Date.now(), films: wd}); }
+    if (wd) await writeJSON(snapPath, {ts: Date.now(), v: WD_VERSION, films: wd}); }
   if (!wd && snap) wd = snap.films;
   if (wd && wd.some(f => !f.lk)) {   // cópia antiga, sem os IDs dos serviços: completa sem refazer os prêmios
-    try { await enrichFilms(wd); await writeJSON(snapPath, {ts: snap?.ts ?? Date.now(), films: wd}); log('Wikidata: IDs dos serviços adicionados à cópia'); }
+    try { await enrichFilms(wd); await writeJSON(snapPath, {ts: snap?.ts ?? Date.now(), v: snap?.v, films: wd}); log('Wikidata: IDs dos serviços adicionados à cópia'); }
     catch (e) { console.warn('IDs dos serviços indisponíveis:', e.message); }
   }
   if (!wd) throw new Error('Sem dados de prêmios: o Wikidata falhou e não há cópia anterior.');
@@ -265,22 +268,25 @@ async function main() {
     d: f.dirs.map(d => d.n).filter(Boolean), dk: f.dirs.map(d => d.t ? 't' + d.t : 'q' + d.q)}));
   log(`TMDB: ${films.length} de ${wd.length} disponíveis no Brasil`);
 
-  // 3. diretores com mais prêmios, os em ascensão, e a filmografia de cada um
+  // 3. diretores de destaque em cada período, os em ascensão, e a filmografia de cada um
   const thisYear = new Date().getFullYear(), recentFrom = thisYear - 4;
   const idx = new Map();
   for (const f of wd) for (const d of f.dirs) {
     if (!d.n) continue;
     const k = d.t ? 't' + d.t : 'q' + d.q;
-    let e = idx.get(k); if (!e) { e = {k, n: d.n, t: d.t, wins: 0, noms: 0, ff: 0, fa: 0, recent: 0, last: 0, first: 9999}; idx.set(k, e); }
-    e.wins += f.aw.filter(a => a.w).length; e.noms += f.aw.filter(a => !a.w).length; e.ff++; if (f.rec?.ok) e.fa++;
-    for (const a of f.aw) {
+    let e = idx.get(k); if (!e) { e = {k, n: d.n, t: d.t, wins: 0, noms: 0, ff: 0, fa: 0, recent: 0, last: 0, first: 9999, per: {}}; idx.set(k, e); }
+    e.ff++; if (f.rec?.ok) e.fa++;
+    for (const a of f.aw.filter(a => isAuthorAward(a.a))) {
+      const i = a.w ? 0 : 1, fy_ = f.rec?.y || a.y;
+      if (a.w) e.wins++; else e.noms++;
+      if (fy_) (e.per[periodOf(fy_)] ??= [0, 0])[i]++;   // o período é o do filme
       const y = a.y || f.rec?.y;   // parte dos prêmios vem sem data: vale o ano do filme
       if (a.w && y) { e.last = Math.max(e.last, y); if (y >= recentFrom) e.recent++; }
     }
     const fy = f.rec?.y || Math.min(...f.aw.map(a => a.y || 9999));
     if (fy) e.first = Math.min(e.first, fy);
   }
-  const top = [...idx.values()].sort((a, b) => b.wins - a.wins || b.noms - a.noms).slice(0, TOP_DIRECTORS);
+  const top = topByPeriod([...idx.values()], TOP_PER_PERIOD);
   const topKeys = new Set(top.map(d => d.k));
   // Candidatos a "em ascensão": ao menos um prêmio e nenhum filme premiado anterior a RISING_SINCE.
   // Isso é só uma peneira; quem decide é a data do primeiro longa na filmografia do TMDB.

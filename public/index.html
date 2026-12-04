@@ -122,6 +122,9 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-
 /* Modo TV: leitura a 3 metros, foco bem visível, sem hover */
 .tv{font-size:20px}.tv .grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:36px 26px}.tv .dgrid{grid-template-columns:repeat(6,minmax(0,1fr))}
 .tv .card h3{font-size:24px}.tv .alt,.tv .aw,.tv .yr,.tv .rat{font-size:17px}.tv .pv,.tv .tbtn{font-size:16px;padding:6px 14px}
+/* Na TV o cartão precisa caber inteiro na tela: textos longos são cortados (a ficha, no OK, mostra tudo). */
+.tv .card h3{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.tv .card .alt,.tv .card .aw li span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tv .filters{position:static}.tv .syn{display:none}.tv .card .tbtn{display:none}.tv .card .pv{pointer-events:none}
 .tv :focus{outline:4px solid var(--gold)!important;outline-offset:3px}
 .tv .card:focus{outline:none!important}.tv .card:focus .poster{outline:4px solid var(--gold);outline-offset:4px}
@@ -161,7 +164,7 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-
 </section>
 
 <section id="viewD" hidden>
-  <div class="filters"><input type="search" id="dQ" placeholder="Buscar diretor" aria-label="Buscar diretor"><select id="dSort" aria-label="Ordenar diretores"><option value="wins">Mais prêmios</option><option value="rising">Em ascensão</option><option value="recent">Prêmios recentes</option><option value="avail">Mais filmes nos seus serviços</option><option value="name">Nome (A–Z)</option></select><label class="chk"><input type="checkbox" id="dOff"> Mostrar filmes fora dos serviços</label><span class="count" id="dCount"></span></div>
+  <div class="filters"><input type="search" id="dQ" placeholder="Buscar diretor" aria-label="Buscar diretor"><select id="dPer" aria-label="Período"><option value="">Todas as épocas</option><option value="2010">2010 até hoje</option><option value="1990">1990–2009</option><option value="1970">1970–1989</option><option value="1950">1950–1969</option><option value="0">Antes de 1950</option></select><select id="dSort" aria-label="Ordenar diretores"><option value="wins">Mais prêmios</option><option value="rising">Em ascensão</option><option value="recent">Prêmios recentes</option><option value="avail">Mais filmes nos seus serviços</option><option value="name">Nome (A–Z)</option></select><label class="chk"><input type="checkbox" id="dOff"> Mostrar filmes fora dos serviços</label><span class="count" id="dCount"></span></div>
   <main id="dMain"></main>
 </section>
 <section id="viewN" hidden>
@@ -282,7 +285,7 @@ $('#tdlg').addEventListener('close', () => { $('#tfr').src = 'about:blank'; trFr
 $('#tdlg').addEventListener('click', e => { if (e.target === $('#tdlg')) $('#tdlg').close(); });
 
 /* ---------- modo TV (app Tizen na Samsung; ?tv=1 simula no navegador) ---------- */
-const BUILD = 'v8';
+const BUILD = 'v10';
 const TV = !!window.tizen || /[?&]tv=1/.test(location.search);
 if (TV) document.documentElement.classList.add('tv');
 function toast(msg, ms = 6000){
@@ -341,6 +344,8 @@ function tvMove(dir){
     const sc = h ? Math.abs(dx) + Math.abs(dy) * 4 : Math.abs(dy) + Math.abs(dx) * 2;
     if (sc < score){ score = sc; best = el; }
   }
+  // Subindo para as abas, cai sempre na aba atual.
+  if (best?.matches('.tabs a') && !cur.matches('.tabs a')) best = $('.tabs a[aria-current]') || best;
   if (best){ best.focus({preventScroll: true}); best.scrollIntoView({block: 'center', behavior: 'smooth'}); }
 }
 // Na TV, focar um campo de texto abre o teclado na hora e trava a navegação: só edita depois de apertar OK.
@@ -406,36 +411,39 @@ const face = (d, size) => d.ph ? `<img alt="" loading="lazy" src="https://image.
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const availOf = d => d.films.filter(id => { const f = byId.get(id); return f && f.ok !== 0 && passSvc(f.prov); }).length;
 function renderDirectors(){
-  const Q = $('#dQ').value.trim().toLowerCase(), S = $('#dSort').value;
-  $('#dQ').hidden = $('#dSort').hidden = false;
+  const Q = $('#dQ').value.trim().toLowerCase(), S = $('#dSort').value, P = $('#dPer').value;
+  $('#dQ').hidden = $('#dSort').hidden = $('#dPer').hidden = false;
+  // Com um período escolhido, contam (e ordenam) só os prêmios de filmes daquele período.
+  const n = d => P ? d.per?.[P] || [0, 0] : [d.wins, d.noms];
   const av = new Map(DIRS.map(d => [d.k, availOf(d)]));
-  const wins = (a,b) => b.wins - a.wins || b.noms - a.noms;
+  const wins = (a,b) => n(b)[0] - n(a)[0] || n(b)[1] - n(a)[1];
   const by = {wins, rising:(a,b) => b.last - a.last || b.debut - a.debut || wins(a,b), recent:(a,b) => (b.recent||0) - (a.recent||0) || wins(a,b),
     avail:(a,b) => av.get(b.k) - av.get(a.k) || wins(a,b), name:(a,b) => a.n.localeCompare(b.n, 'pt')}[S];
-  const list = DIRS.filter(d => (!Q || d.n.toLowerCase().includes(Q)) && (S !== 'rising' || d.rising)).sort(by);
-  $('#dCount').textContent = plural(list.length, 'diretor', 'diretores');
+  const list = DIRS.filter(d => (!Q || d.n.toLowerCase().includes(Q)) && (S !== 'rising' || d.rising) && (!P || d.per?.[P])).sort(by);
+  $('#dCount').textContent = `${plural(list.length, 'diretor', 'diretores')} · contam só prêmios de direção e filme`;
   $('#dMain').innerHTML = list.length ? `<div class="dgrid">${list.map(d => `<a class="dcard" href="#diretor-${esc(d.k)}"><div class="face">${face(d,'w300')}</div>
-      <h3>${esc(d.n)}</h3><p>${plural(d.wins, 'prêmio', 'prêmios')} · ${plural(d.noms, 'indicação', 'indicações')}</p>
+      <h3>${esc(d.n)}</h3><p>${plural(n(d)[0], 'prêmio', 'prêmios')} · ${plural(n(d)[1], 'indicação', 'indicações')}</p>
       ${S === 'rising' ? `<p>Estreia em ${d.debut} · último prêmio ${d.last}</p>` : S === 'recent' ? `<p>${plural(d.recent || 0, 'prêmio', 'prêmios')} nos últimos 5 anos</p>` : ''}
       <p>${av.get(d.k)} de ${d.films.length} filmes dirigidos nos seus serviços</p></a>`).join('')}</div>` : '<p class="empty">Nenhum diretor encontrado.</p>';
 }
 function renderDirector(k){
   const d = DIRS.find(x => x.k === k);
   if (!d){ $('#dMain').innerHTML = '<p class="empty">Diretor não encontrado.</p>'; return; }
-  $('#dQ').hidden = $('#dSort').hidden = true;
+  $('#dQ').hidden = $('#dSort').hidden = $('#dPer').hidden = true;
   const off = $('#dOff').checked;
   const vs = d.films.map(id => byId.get(id)).filter(v => v && (v.ok !== 0 ? passSvc(v.prov) : off));
   const av = availOf(d);
   $('#dCount').textContent = `${av} de ${d.films.length} filmes dirigidos estão nos seus serviços`;
   $('#dMain').innerHTML = `<a class="back" href="#diretores">← Todos os diretores</a>
     <div class="dhead"><div class="face">${face(d,'w300')}</div><div><h2>${esc(d.n)}</h2>
-    <p>${d.wins} prêmios e ${d.noms} indicações em festivais e premiações</p>${d.bio ? `<p>${esc(d.bio)}</p>` : ''}</div></div>
+    <p>${plural(d.wins, 'prêmio', 'prêmios')} e ${plural(d.noms, 'indicação', 'indicações')} de direção e filme</p>${d.bio ? `<p>${esc(d.bio)}</p>` : ''}</div></div>
     <div class="grid" id="dGrid"></div>`;
   $('#dGrid').replaceChildren(...vs.map(cardEl));
   if (!vs.length) $('#dGrid').outerHTML = '<p class="empty">Nenhum filme deste diretor nos serviços selecionados.</p>';
 }
 $('#dQ').addEventListener('input', renderDirectors);
 $('#dSort').addEventListener('input', renderDirectors);
+$('#dPer').addEventListener('input', renderDirectors);
 $('#dOff').addEventListener('change', () => route());
 
 /* ---------- novidades ---------- */
@@ -490,10 +498,9 @@ addEventListener('hashchange', e => { fichaFrom = null; $('#fdlg').close(); wind
   // Voltando de um diretor para a lista: retorna ao mesmo retrato, e não ao topo.
   const prev = location.hash === '#diretores' && from.startsWith('#diretor-') && $(`.dcard[href="${CSS.escape(from)}"]`);
   if (prev){ prev.focus({preventScroll: true}); prev.scrollIntoView({block: 'center'}); return; }
-  // Na TV o elemento focado some quando a tela é refeita. Na página do diretor o foco vai para o "Voltar" (assim o ↓
-  // rola até a primeira fileira inteira); nas demais, direto ao primeiro filme/diretor.
-  if (TV) setTimeout(() => { const els = navTargets(), back = els.find(el => el.matches('.back'));
-    (back || els.find(el => el.matches('.card, .dcard')) || els[0])?.focus({preventScroll: true}); }, 60); });
+  // Na TV o elemento focado some quando a tela é refeita. O foco vai para o "Voltar" na página do diretor e para a aba
+  // atual nas demais: assim o ↓ rola até a primeira fileira inteira.
+  if (TV) setTimeout(() => ($('#viewD:not([hidden]) .back') || $('.tabs a[aria-current]'))?.focus({preventScroll: true}), 60); });
 
 async function start(){
   route();
