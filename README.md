@@ -23,12 +23,21 @@ Um robô roda todo dia às **05:47 (Brasília)** no GitHub Actions. Ele consulta
 
 ## Como funciona
 
-| Etapa | Fonte | Observação |
+O robô roda todo dia, mas só refaz o que pode ter mudado:
+
+| O quê | Fonte | Com que frequência |
 |---|---|---|
-| Prêmios e indicações, título em inglês, diretores, ID da Netflix | Wikidata | Consultas pequenas, por prêmio. Se falhar, usa a cópia do dia anterior (`data/wikidata.json`). |
-| Streaming no Brasil, capa, sinopse em português, gênero | TMDB (dados da JustWatch) | Todos os filmes, todo dia. |
-| Filmografia dos 60 diretores de destaque em cada período de 20 anos e dos em ascensão (primeiro longa a partir de 2015). Contam só prêmios de direção e de filme | TMDB | Inclui filmes fora de festivais. |
-| IMDb e Rotten Tomatoes | OMDb | Até 950 consultas por dia: primeiro os filmes sem nota, depois as notas com mais de 30 dias. O catálogo completo leva alguns dias para ter todas as notas. |
+| Streaming no Brasil dos filmes premiados (o que alimenta **Novidades**) | TMDB | Todo dia, todos os filmes (consulta leve, só a disponibilidade). |
+| Capa, sinopse, elenco, trailer, classificação | TMDB | Quando o filme entra no streaming, e depois a cada 30 dias. |
+| Prêmios e indicações, título em inglês, diretores, IDs nos serviços | Wikidata | **Nas janelas dos festivais** (`data/calendario.json`): todo dia, só os prêmios recentes daquele festival. **Reconstrução completa** a cada 30 dias (cerca de 1h30). Fora disso, nenhuma consulta. Se falhar, usa a cópia anterior (`data/wikidata.json`). |
+| Filmografia dos 60 diretores de destaque em cada período de 20 anos e dos em ascensão (primeiro longa a partir de 2015). Contam só prêmios de direção e de filme | TMDB | A cada 7 dias, ou no dia em que entram prêmios novos. Nos outros dias, o streaming dos filmes da filmografia é revisto em rodízio: um terço por dia. |
+| IMDb e Rotten Tomatoes | OMDb | Até 950 consultas por dia: primeiro os filmes sem nota, depois as notas com mais de 30 dias. |
+
+Os registros de quando cada parte foi refeita ficam em `data/estado.json`; ano e duração de todos os filmes já vistos, em `data/tmdb.json`.
+
+**Calendário dos festivais**: `data/calendario.json` tem uma janela por festival (datas `MM-DD`, valem todo ano), do anúncio até umas semanas depois, que é o tempo que os voluntários do Wikidata levam para registrar os resultados. Se um festival mudar de data, ajuste a janela.
+
+**Refazer na hora**: Actions → *Atualizar catálogo* → **Run workflow**, e escolha em *forcar*: `diretores`, `detalhes`, `premios` (reconstrução completa do Wikidata) ou tudo.
 
 Travas de segurança: se a coleta trouxer menos da metade dos filmes do dia anterior, o robô para e mantém o site como estava.
 
@@ -36,6 +45,7 @@ Travas de segurança: se a coleta trouxer menos da metade dos filmes do dia ante
 
 - **Horário**: altere o `cron` em `.github/workflows/atualizar.yml` (o horário é em UTC; Brasília = UTC−3).
 - **Quantidade de diretores**: variáveis `TOP_PER_PERIOD` e `RISING_SINCE` no passo "Coletar" do workflow.
+- **Frequências**: variáveis `WD_MAX_AGE_DAYS` (reconstrução completa, 30), `DIAS_DETALHES` (30), `DIAS_DIRETORES` (7) e `RODIZIO_EXTRAS` (3).
 - **Rodar localmente**: `TMDB_KEY=... OMDB_KEY=... node scripts/build.mjs`, depois sirva a pasta `public/` (por exemplo, `npx serve public`).
 
 ## Limitações

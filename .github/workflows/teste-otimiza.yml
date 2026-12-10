@@ -7,17 +7,18 @@ jobs:
   teste:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      TMDB_KEY: ${{ secrets.TMDB_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: node --test scripts/*.test.mjs
-      - name: Wikidata com e sem a dica de ordem
-        continue-on-error: true
-        run: node scripts/teste-wikidata.mjs
-      - name: Rodada 1 (janela do Globo aberta hoje)
-        if: false   # religar depois de escolher a consulta
-        env:
-          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+      - name: A - reconstrução completa do Wikidata (antes levava 71 a 94 min)
+        run: FORCAR=premios node scripts/build.mjs
+      - name: B - dia com janela do Globo aberta
         run: node scripts/build.mjs
+      - name: C - dia normal
+        run: WD_MAX_AGE_DAYS=30 node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('data/calendario.json'));c.janelas=[];fs.writeFileSync('data/calendario.json',JSON.stringify(c))" && node scripts/build.mjs
+      - run: ls -la data public/data && git status --short

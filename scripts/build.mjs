@@ -22,7 +22,6 @@ const RISING_SINCE = +(process.env.RISING_SINCE || 2015);   // "em ascensão": p
 const DAY = 864e5;
 // Agenda (ver data/calendario.json e o README). FORCAR=premios,diretores,detalhes refaz o que for pedido.
 const FORCAR = new Set((process.env.FORCAR || '').split(',').map(s => s.trim()).filter(Boolean));
-const WD_HINT = process.env.WD_HINT !== '0';   // pede ao Wikidata para seguir a ordem da consulta
 const DIAS_DETALHES = +(process.env.DIAS_DETALHES || 30);   // elenco, trailer, sinopse etc. mudam pouco
 const DIAS_DIRETORES = +(process.env.DIAS_DIRETORES || 7);  // filmografias dos diretores
 const RODIZIO_EXTRAS = +(process.env.RODIZIO_EXTRAS || 3);  // streaming dos filmes extras: 1/3 por dia
@@ -66,14 +65,20 @@ async function pool(items, n, fn) {
 
 /* ---------------- Wikidata ---------------- */
 const qid = uri => uri.slice(uri.lastIndexOf('/') + 1);
-async function sparql(query) {
+const WDQS = 'https://query.wikidata.org/sparql';
+// Espelho do Wikidata da Universidade de Freiburg: muito mais rápido, mas atualizado com alguns dias de atraso.
+// Usado só quando o WDQS estoura o tempo num prêmio.
+const QLEVER = 'https://qlever.dev/api/wikidata';
+const PREFIXES = `PREFIX wd: <http://www.wikidata.org/entity/> PREFIX wdt: <http://www.wikidata.org/prop/direct/> PREFIX p: <http://www.wikidata.org/prop/> PREFIX ps: <http://www.wikidata.org/prop/statement/> PREFIX pq: <http://www.wikidata.org/prop/qualifier/>\n`;
+async function sparql(query, url = WDQS) {
+  if (url === QLEVER) query = PREFIXES + query;
   for (let a = 0; a < 4; a++) {
-    const r = await fetch('https://query.wikidata.org/sparql', {
+    const r = await fetch(url, {
       method: 'POST',
       headers: {'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/sparql-results+json'},
-      body: new URLSearchParams({query})
+      body: new URLSearchParams({query}), signal: AbortSignal.timeout(90000)
     }).catch(() => null);
-    if (r?.ok) return (await r.json()).results.bindings;
+    if (r?.ok) { try { return (await r.json()).results.bindings; } catch { if (a >= 1) throw new Error('timeout'); continue; } }   // JSON cortado = estourou o tempo
     if (r?.status === 429) { await sleep(1000 * Math.max(65, +r.headers.get('retry-after') || 0)); continue; }
     if (r && [500, 502, 504].includes(r.status) && a >= 1) throw new Error('timeout');
     await sleep(4000 * (a + 1));
@@ -96,7 +101,6 @@ async function statements(ids, since = null) {
   const recent = since ? `OPTIONAL { ?film wdt:P577 ?pd }
     FILTER(YEAR(COALESCE(?t, ?pd)) >= ${since})` : '';
   const q = `SELECT ?film ?tmdb ?award ?k ?t WHERE {
-    ${WD_HINT ? 'hint:Query hint:optimizer "None" .' : ''}
     VALUES ?award { ${ids.map(i => 'wd:' + i).join(' ')} }
     { ?film p:P166 ?st . ?st ps:P166 ?award . BIND("w" AS ?k) }
     UNION { ?film p:P1411 ?st . ?st ps:P1411 ?award . BIND("n" AS ?k) }
@@ -108,8 +112,8 @@ async function statements(ids, since = null) {
   }`;
   try { return await sparql(q); }
   catch (e) {
-    if (ids.length > 1) { const h = ids.length >> 1; return [...await statements(ids.slice(0, h), since), ...await statements(ids.slice(h), since)]; }
-    console.warn('  prêmio ignorado (consulta falhou):', ids[0]); return [];
+    try { const rows = await sparql(q, QLEVER); console.warn(`  ${ids.join(' ')}: WDQS estourou o tempo; usado o QLever`); return rows; }
+    catch { console.warn('  prêmio ignorado (consulta falhou no WDQS e no QLever):', ids.join(' ')); return []; }
   }
 }
 // Título em inglês, diretores e IDs nos serviços (consulta leve, por lotes).
@@ -141,9 +145,10 @@ async function enrichFilms(list) {
 }
 // Prêmios e indicações de um festival, já com o nome do prêmio: [{q, tmdb, a, y, w}].
 async function festivalRows(key, awards, since = null) {
-  const label = new Map(awards.map(a => [a.q, a.l])), chunks = [], out = [];
-  for (let i = 0; i < awards.length; i += 25) chunks.push(awards.slice(i, i + 25).map(a => a.q));
-  await pool(chunks, 2, async ids => {
+  // Um prêmio por consulta: juntos, um único item caro (uma categoria ampla) derruba a consulta inteira
+  // por tempo; separados, cada um leva de 0,1 a 2 s no WDQS.
+  const label = new Map(awards.map(a => [a.q, a.l])), out = [];
+  await pool(awards.map(a => [a.q]), 3, async ids => {
     for (const r of await statements(ids, since)) {
       const a = label.get(qid(r.award.value)); if (!a) continue;
       out.push({q: qid(r.film.value), tmdb: +r.tmdb.value, a, y: r.t ? +r.t.value.slice(0, 4) : null, w: r.k.value === 'w' ? 1 : 0});
