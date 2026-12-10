@@ -7,6 +7,12 @@ on:
     # do minuto :00, quando o GitHub atrasa mais os agendamentos.
     - cron: '47 8 * * *'
   workflow_dispatch:        # botão "Run workflow" para rodar na hora
+    inputs:
+      forcar:
+        description: 'Refazer agora, além do que a agenda manda (premios = reconstrução completa do Wikidata, ~1h30)'
+        type: choice
+        default: ''
+        options: ['', 'diretores', 'detalhes', 'premios', 'premios,diretores,detalhes']
   push:
     branches: [main]
     paths: ['public/**', '!public/data/**']   # mudou a página: só republica
@@ -23,7 +29,7 @@ concurrency:
 jobs:
   atualizar:
     runs-on: ubuntu-latest
-    timeout-minutes: 180   # a primeira coleta do Wikidata passa de 1h; depois a cópia semanal evita isso
+    timeout-minutes: 180   # a reconstrução completa do Wikidata (mensal) pode passar de 1h
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
@@ -39,6 +45,7 @@ jobs:
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
           OMDB_KEY: ${{ secrets.OMDB_KEY }}
+          FORCAR: ${{ inputs.forcar }}
         run: node scripts/build.mjs
 
       - name: Guardar dados no repositório
