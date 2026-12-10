@@ -17,11 +17,7 @@ jobs:
         continue-on-error: true
         run: node scripts/teste-wikidata.mjs
       - name: Rodada 1 (janela do Globo aberta hoje)
+        if: false   # religar depois de escolher a consulta
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
         run: node scripts/build.mjs
-      - name: Rodada 2 (mesmo dia, regime normal)
-        env:
-          TMDB_KEY: ${{ secrets.TMDB_KEY }}
-        run: node scripts/build.mjs
-      - run: ls -la data public/data && git status --short
