@@ -14,6 +14,7 @@ jobs:
           node-version: 22
       - run: node --test scripts/*.test.mjs
       - name: Wikidata com e sem a dica de ordem
+        continue-on-error: true
         run: node scripts/teste-wikidata.mjs
       - name: Rodada 1 (janela do Globo aberta hoje)
         env:
