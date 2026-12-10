@@ -81,6 +81,8 @@ async function sparql(query, url = WDQS) {
       body: new URLSearchParams({query}), signal: AbortSignal.timeout(90000)
     }).catch(e => ({status: e.name === 'TimeoutError' ? 'sem resposta em 90 s' : e.cause?.code || e.message}));
     if (r.ok) { try { return (await r.json()).results.bindings; } catch { r.status = 'resposta cortada'; } }   // JSON cortado = estourou o tempo
+    // O QLever limita consultas seguidas (429); nesse caso vale mais ir direto ao WDQS do que esperar.
+    if (url === QLEVER && r.status === 429) throw new Error('limite de consultas do QLever');
     const wait = r.status === 429 ? Math.min(120, Math.max(65, +r.headers.get('retry-after') || 0)) : 4 * (a + 1);
     console.warn(`  ${host}: tentativa ${a + 1} falhou (${r.status}) após ${Math.round((Date.now() - t) / 1000)} s; nova tentativa em ${wait} s`);
     if ([500, 502, 504, 'resposta cortada', 'sem resposta em 90 s'].includes(r.status) && a >= 1) throw new Error('timeout');
