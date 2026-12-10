@@ -1,0 +1,13 @@
+{
+  "sobre": "Janelas (MM-DD, todo ano) em que o robô consulta o Wikidata diariamente para um festival: do anúncio até umas semanas depois, o tempo que os voluntários levam para registrar os resultados. Fora delas, só a reconstrução completa mensal. Ajuste quando um festival mudar de data.",
+  "janelas": [
+    {"f": "globo",    "de": "12-05", "ate": "02-10", "nota": "indicações no início de dezembro; cerimônia no início de janeiro (84ª: 07/12/2026 e 10/01/2027)"},
+    {"f": "sundance", "de": "01-20", "ate": "02-28", "nota": "fim de janeiro (2027: 21 a 31/01, em Boulder)"},
+    {"f": "oscar",    "de": "01-20", "ate": "02-21", "nota": "indicações (99º: 21/01/2027)"},
+    {"f": "oscar",    "de": "03-01", "ate": "04-15", "nota": "cerimônia (99º: 14/03/2027)"},
+    {"f": "berlim",   "de": "02-10", "ate": "03-20", "nota": "meados de fevereiro"},
+    {"f": "cannes",   "de": "05-12", "ate": "06-30", "nota": "segunda quinzena de maio"},
+    {"f": "veneza",   "de": "08-25", "ate": "10-15", "nota": "fim de agosto a início de setembro"},
+    {"f": "toronto",  "de": "09-04", "ate": "10-15", "nota": "primeira quinzena de setembro"}
+  ]
+}

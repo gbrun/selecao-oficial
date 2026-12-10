@@ -1,0 +1,26 @@
+# TEMPORÁRIO: mede a nova agenda no branch otimiza-agenda. Não faz commit nem publica. Sai antes do merge.
+name: Teste da agenda (branch)
+on:
+  push:
+    branches: [otimiza-agenda]
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test scripts/*.test.mjs
+      - name: Wikidata com e sem a dica de ordem
+        run: node scripts/teste-wikidata.mjs
+      - name: Rodada 1 (janela do Globo aberta hoje)
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+        run: node scripts/build.mjs
+      - name: Rodada 2 (mesmo dia, regime normal)
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+        run: node scripts/build.mjs
+      - run: ls -la data public/data && git status --short

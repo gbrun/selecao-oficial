@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {diff, merge, acompanhados} from './mudancas.mjs';
 import {isAuthorAward, periodOf, topByPeriod} from './diretores.mjs';
+import {diaBR, idade, festivaisQuentes, juntarPremios, daVez, idadeDetalhes} from './agenda.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const OUT = path.join(ROOT, 'public/data');
@@ -19,6 +20,13 @@ const WD_VERSION = 2;   // mude quando a consulta de prêmios mudar: força refa
 const UA = 'SelecaoOficial/1.0 (catalogo pessoal de filmes de festival; GitHub Actions)';
 const RISING_SINCE = +(process.env.RISING_SINCE || 2015);   // "em ascensão": primeiro longa a partir deste ano
 const DAY = 864e5;
+// Agenda (ver data/calendario.json e o README). FORCAR=premios,diretores,detalhes refaz o que for pedido.
+const FORCAR = new Set((process.env.FORCAR || '').split(',').map(s => s.trim()).filter(Boolean));
+const WD_HINT = process.env.WD_HINT !== '0';   // pede ao Wikidata para seguir a ordem da consulta
+const DIAS_DETALHES = +(process.env.DIAS_DETALHES || 30);   // elenco, trailer, sinopse etc. mudam pouco
+const DIAS_DIRETORES = +(process.env.DIAS_DIRETORES || 7);  // filmografias dos diretores
+const RODIZIO_EXTRAS = +(process.env.RODIZIO_EXTRAS || 3);  // streaming dos filmes extras: 1/3 por dia
+const HOJE = diaBR(Date.now());
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
@@ -83,8 +91,12 @@ async function festAwards(labels) {
   }`);
   return rows.map(r => ({q: qid(r.award.value), l: r.awardLabel?.value || ''})).filter(a => a.l && !/^Q\d+$/.test(a.l));
 }
-async function statements(ids) {
+// since: só prêmios a partir desse ano (pela data do prêmio ou, sem ela, do filme). Usado nas janelas dos festivais.
+async function statements(ids, since = null) {
+  const recent = since ? `OPTIONAL { ?film wdt:P577 ?pd }
+    FILTER(YEAR(COALESCE(?t, ?pd)) >= ${since})` : '';
   const q = `SELECT ?film ?tmdb ?award ?k ?t WHERE {
+    ${WD_HINT ? 'hint:Query hint:optimizer "None" .' : ''}
     VALUES ?award { ${ids.map(i => 'wd:' + i).join(' ')} }
     { ?film p:P166 ?st . ?st ps:P166 ?award . BIND("w" AS ?k) }
     UNION { ?film p:P1411 ?st . ?st ps:P1411 ?award . BIND("n" AS ?k) }
@@ -92,10 +104,11 @@ async function statements(ids) {
     UNION { ?x p:P1411 ?st . ?st ps:P1411 ?award ; pq:P1686 ?film . BIND("n" AS ?k) }
     ?film wdt:P4947 ?tmdb .
     OPTIONAL { ?st pq:P585 ?t }
+    ${recent}
   }`;
   try { return await sparql(q); }
   catch (e) {
-    if (ids.length > 1) { const h = ids.length >> 1; return [...await statements(ids.slice(0, h)), ...await statements(ids.slice(h))]; }
+    if (ids.length > 1) { const h = ids.length >> 1; return [...await statements(ids.slice(0, h), since), ...await statements(ids.slice(h), since)]; }
     console.warn('  prêmio ignorado (consulta falhou):', ids[0]); return [];
   }
 }
@@ -126,30 +139,43 @@ async function enrichFilms(list) {
     }
   });
 }
+// Prêmios e indicações de um festival, já com o nome do prêmio: [{q, tmdb, a, y, w}].
+async function festivalRows(key, awards, since = null) {
+  const label = new Map(awards.map(a => [a.q, a.l])), chunks = [], out = [];
+  for (let i = 0; i < awards.length; i += 25) chunks.push(awards.slice(i, i + 25).map(a => a.q));
+  await pool(chunks, 2, async ids => {
+    for (const r of await statements(ids, since)) {
+      const a = label.get(qid(r.award.value)); if (!a) continue;
+      out.push({q: qid(r.film.value), tmdb: +r.tmdb.value, a, y: r.t ? +r.t.value.slice(0, 4) : null, w: r.k.value === 'w' ? 1 : 0});
+    }
+  });
+  return out;
+}
+// Reconstrução completa (mensal): todos os prêmios de todos os festivais, desde sempre.
 async function loadWikidata() {
-  const films = new Map();
+  const films = [], awardsBy = {};
   for (const [key, labels] of Object.entries(FESTS)) {
-    const awards = await festAwards(labels);
-    const label = new Map(awards.map(a => [a.q, a.l]));
-    const chunks = [];
-    for (let i = 0; i < awards.length; i += 25) chunks.push(awards.slice(i, i + 25).map(a => a.q));
-    let rows = 0;
-    await pool(chunks, 2, async ids => {
-      for (const r of await statements(ids)) {
-        rows++;
-        const id = qid(r.film.value), a = label.get(qid(r.award.value)); if (!a) continue;
-        let f = films.get(id);
-        if (!f) { f = {q: id, tmdb: +r.tmdb.value, aw: [], en: null, nf: null, dirs: []}; films.set(id, f); }
-        const y = r.t ? +r.t.value.slice(0, 4) : null, w = r.k.value === 'w' ? 1 : 0;
-        const prev = f.aw.find(x => x.f === key && x.a === a && x.y === y);
-        if (prev) prev.w = prev.w || w; else f.aw.push({f: key, a, y, w});
-      }
-    });
-    log(`Wikidata ${key}: ${awards.length} prêmios, ${rows} registros`);
+    const t = Date.now();
+    awardsBy[key] = await festAwards(labels);
+    const rows = await festivalRows(key, awardsBy[key]);
+    juntarPremios(films, key, rows);
+    log(`Wikidata ${key}: ${awardsBy[key].length} prêmios, ${rows.length} registros em ${Math.round((Date.now() - t) / 1000)}s`);
   }
-  await enrichFilms([...films.values()]);
-  log(`Wikidata: ${films.size} filmes com ID do TMDB`);
-  return [...films.values()];
+  for (const f of films) f.lk = null;   // enrichFilms preenche
+  await enrichFilms(films);
+  log(`Wikidata: ${films.length} filmes com ID do TMDB`);
+  return {films, awards: awardsBy};
+}
+// Janela de festival: só os prêmios deste ano e do anterior, juntados à cópia existente.
+async function refreshFestival(snap, key) {
+  const t = Date.now();
+  const awards = snap.awards?.[key] || await festAwards(FESTS[key]);
+  (snap.awards ??= {})[key] = awards;
+  const rows = await festivalRows(key, awards, new Date().getFullYear() - 1);
+  const {novos, entraram} = juntarPremios(snap.films, key, rows);
+  if (novos.length) await enrichFilms(novos);
+  log(`Wikidata ${key} (janela do festival): ${rows.length} registros recentes, ${entraram} prêmios novos, ${novos.length} filmes novos, em ${Math.round((Date.now() - t) / 1000)}s`);
+  return entraram;
 }
 
 /* ---------------- TMDB ---------------- */
@@ -186,21 +212,49 @@ const castOf = d => [...(d.credits?.cast || [])].sort((a, b) => a.order - b.orde
 // fica só o que for da escala brasileira (L, 10, 12, 14, 16, 18).
 const rating = c => /\b(1[02468])\b/.exec(c)?.[1] || (/\b(l|livre)\b/i.test(c) ? 'L' : null);
 const certOf = d => (d.release_dates?.results || []).find(r => r.iso_3166_1 === 'BR')?.release_dates.map(r => rating(r.certification || '')).find(Boolean) || null;
-const movies = new Map();
-function movie(id) { if (!movies.has(id)) movies.set(id, fetchMovie(id)); return movies.get(id); }
-async function fetchMovie(id) {
-  const d = await tmdb(`/movie/${id}`, {language: 'pt-BR', append_to_response: 'watch/providers,videos,credits,release_dates', include_video_language: 'pt,en,null'});
+// Streaming muda todo dia; o resto (elenco, trailer, sinopse...) quase nunca. Por isso são duas consultas:
+// providers() roda todo dia, details() só quando o filme entra no streaming ou os detalhes passam de DIAS_DETALHES.
+const detCache = new Map();   // id -> detalhes já publicados (filmes.json e extras), com dt = dia da consulta
+let minCache = {};            // id -> [ano, duração]: o mínimo de qualquer filme já visto (data/tmdb.json)
+let detalhesBaixados = 0;
+async function providers(id) {
+  const d = await tmdb(`/movie/${id}/watch/providers`);
   if (!d) return d;
-  const br = d['watch/providers']?.results?.BR, prov = {};
+  const br = d.results?.BR, prov = {};
   if (br) for (const [list, kind] of [['flatrate', 'sub'], ['ads', 'sub'], ['free', 'sub'], ['rent', 'rent'], ['buy', 'rent']])
     for (const p of br[list] || []) { const s = svcOf(p); if (s) prov[s] = (kind === 'sub' || prov[s] === 'sub') ? 'sub' : 'rent'; }
-  const ok = Object.keys(prov).length > 0;
+  return prov;
+}
+async function details(id, ok) {
+  const d = await tmdb(`/movie/${id}`, {language: 'pt-BR', append_to_response: 'videos,credits,release_dates', include_video_language: 'pt,en,null'});
+  if (!d) return d;
+  detalhesBaixados++;
   let ov = d.overview || '';
   if (ok && !ov) ov = (await tmdb(`/movie/${id}`, {language: 'en-US'}))?.overview || '';
-  return {id, ok: ok ? 1 : 0, t: d.title, ot: d.original_title, ol: d.original_language,
+  const det = {id, t: d.title, ot: d.original_title, ol: d.original_language,
     y: d.release_date ? +d.release_date.slice(0, 4) : null, rt: d.runtime || null, p: d.poster_path || null,
-    ov: ok ? ov : (d.overview || ''), g: (d.genres || []).map(g => g.name), imdb: d.imdb_id || null,
-    va: d.vote_average ? +d.vote_average.toFixed(1) : null, vc: d.vote_count || 0, tr: pickTrailer(d), cast: castOf(d), cert: certOf(d), prov};
+    ov, g: (d.genres || []).map(g => g.name), imdb: d.imdb_id || null,
+    va: d.vote_average ? +d.vote_average.toFixed(1) : null, vc: d.vote_count || 0, tr: pickTrailer(d), cast: castOf(d), cert: certOf(d), dt: HOJE};
+  detCache.set(id, det);
+  return det;
+}
+const movies = new Map();
+function movie(id) { if (!movies.has(id)) movies.set(id, fetchMovie(id)); return movies.get(id); }
+// undefined: a consulta falhou; null: o TMDB não conhece o filme. Fora do streaming, o registro
+// só traz ano e duração (o que os diretores usam); disponível, traz tudo.
+async function fetchMovie(id) {
+  const prov = await providers(id);
+  if (!prov) return prov;
+  const ok = Object.keys(prov).length > 0;
+  let det = detCache.get(id);
+  const vencido = !det || FORCAR.has('detalhes') || idadeDetalhes(det, HOJE, DIAS_DETALHES) >= DIAS_DETALHES;
+  if ((ok && vencido) || !minCache[id]) {
+    const d = await details(id, ok);
+    if (d) det = d; else if (d === null) return null; else if (ok && !det) return undefined;
+  }
+  if (det) minCache[id] = [det.y, det.rt];
+  const [y = null, rt = null] = minCache[id] || [];
+  return ok ? {...det, id, ok: 1, prov} : {id, ok: 0, y, rt, prov};
 }
 
 /* ---------------- OMDb (incremental) ---------------- */
@@ -231,21 +285,37 @@ async function refreshRatings(cache, ids) {
 /* ---------------- principal ---------------- */
 async function main() {
   const t0 = Date.now();
-  // 1. prêmios — se o Wikidata falhar ou vier incompleto, usa a cópia anterior
+  // 1. prêmios. Reconstrução completa a cada WD_MAX_AGE_DAYS (padrão 30); nas janelas dos festivais
+  // (data/calendario.json), só os prêmios recentes do festival, todo dia; fora delas, nenhuma consulta.
   const snapPath = path.join(CACHE, 'wikidata.json');
   const snap = await readJSON(snapPath, null);
-  let wd = null;
-  // Prêmios mudam pouco e o Wikidata é lento (mais de 1h na primeira coleta):
-  // só reconsulta se a cópia tiver mais de WD_MAX_AGE_DAYS (padrão 7).
-  const maxAge = +(process.env.WD_MAX_AGE_DAYS || 7) * DAY;
-  if (snap?.v === WD_VERSION && Date.now() - snap.ts < maxAge) { log(`Wikidata: cópia de ${new Date(snap.ts).toISOString().slice(0, 10)} ainda vale, pulando`); wd = snap.films; }
-  else { try { wd = await loadWikidata(); } catch (e) { console.warn('Wikidata falhou:', e.message); wd = null; }
-    if (wd && snap && wd.length < snap.films.length * 0.8) { console.warn(`Wikidata veio incompleto (${wd.length} vs ${snap.films.length}); usando a cópia anterior`); wd = null; }
-    if (wd) await writeJSON(snapPath, {ts: Date.now(), v: WD_VERSION, films: wd}); }
-  if (!wd && snap) wd = snap.films;
-  if (wd && wd.some(f => !f.lk)) {   // cópia antiga, sem os IDs dos serviços: completa sem refazer os prêmios
-    try { await enrichFilms(wd); await writeJSON(snapPath, {ts: snap?.ts ?? Date.now(), v: snap?.v, films: wd}); log('Wikidata: IDs dos serviços adicionados à cópia'); }
-    catch (e) { console.warn('IDs dos serviços indisponíveis:', e.message); }
+  const estadoPath = path.join(CACHE, 'estado.json');
+  const estado = await readJSON(estadoPath, {});
+  const cal = await readJSON(path.join(CACHE, 'calendario.json'), {janelas: []});
+  let wd = null, premiosMudaram = false;
+  const maxAge = +(process.env.WD_MAX_AGE_DAYS || 30) * DAY;
+  const completa = FORCAR.has('premios') || !snap || snap.v !== WD_VERSION || Date.now() - snap.ts >= maxAge;
+  if (completa) {
+    log(`Wikidata: reconstrução completa (${snap ? 'cópia de ' + diaBR(snap.ts) : 'sem cópia'})`);
+    let full = null;
+    try { full = await loadWikidata(); } catch (e) { console.warn('Wikidata falhou:', e.message); }
+    if (full && snap && full.films.length < snap.films.length * 0.8) { console.warn(`Wikidata veio incompleto (${full.films.length} vs ${snap.films.length}); usando a cópia anterior`); full = null; }
+    if (full) { wd = full.films; premiosMudaram = true; await writeJSON(snapPath, {ts: Date.now(), v: WD_VERSION, awards: full.awards, films: wd}); }
+  }
+  if (!wd && snap) {
+    wd = snap.films;
+    const quentes = completa ? [] : festivaisQuentes(cal.janelas, HOJE);
+    if (!completa) log(`Wikidata: cópia de ${diaBR(snap.ts)}; ${quentes.length ? 'janela aberta: ' + quentes.join(', ') : 'nenhum festival em janela, sem consultas'}`);
+    let sujo = quentes.length > 0;
+    for (const key of quentes) {
+      try { if (await refreshFestival(snap, key)) premiosMudaram = true; (estado.janelas ??= {})[key] = HOJE; }
+      catch (e) { console.warn(`Wikidata ${key} falhou (${e.message}); mantida a cópia`); }
+    }
+    if (wd.some(f => !f.lk)) {   // cópia antiga, sem os IDs dos serviços: completa sem refazer os prêmios
+      try { await enrichFilms(wd.filter(f => !f.lk)); sujo = true; log('Wikidata: IDs dos serviços adicionados à cópia'); }
+      catch (e) { console.warn('IDs dos serviços indisponíveis:', e.message); }
+    }
+    if (sujo) await writeJSON(snapPath, snap);   // mantém ts: a idade é a da última completa
   }
   if (!wd) throw new Error('Sem dados de prêmios: o Wikidata falhou e não há cópia anterior.');
   const byTmdb = new Map(wd.map(f => [f.tmdb, f]));
@@ -253,7 +323,14 @@ async function main() {
   // 2. streaming no Brasil para todos os filmes premiados/indicados
   // Se a consulta de um filme falhar, mantém o registro anterior: falha não é saída do catálogo.
   const prev = await readJSON(path.join(OUT, 'filmes.json'), null);
+  const prevDirs = await readJSON(path.join(OUT, 'diretores.json'), null);
   const before = new Map((prev?.films || []).map(f => [f.id, f]));
+  const minPath = path.join(CACHE, 'tmdb.json');
+  minCache = await readJSON(minPath, {});
+  for (const f of [...(prev?.films || []), ...Object.values(prevDirs?.extras || {})]) {
+    if (f.ok) detCache.set(f.id, f);
+    if (!minCache[f.id] && f.y !== undefined && f.rt !== undefined) minCache[f.id] = [f.y ?? null, f.rt ?? null];
+  }
   let n = 0, failed = 0;
   const unknown = [];
   await pool(wd, 20, async f => {
@@ -266,9 +343,16 @@ async function main() {
   if (failed > wd.length * 0.2) throw new Error('O TMDB falhou em mais de 20% dos filmes; mantendo os dados anteriores.');
   const films = wd.filter(f => f.rec?.ok).map(f => ({...f.rec, en: f.en, nf: f.nf, lk: f.lk, aw: f.aw,
     d: f.dirs.map(d => d.n).filter(Boolean), dk: f.dirs.map(d => d.t ? 't' + d.t : 'q' + d.q)}));
-  log(`TMDB: ${films.length} de ${wd.length} disponíveis no Brasil`);
+  log(`TMDB: ${films.length} de ${wd.length} disponíveis no Brasil; ${detalhesBaixados} detalhes baixados`);
 
-  // 3. diretores de destaque em cada período, os em ascensão, e a filmografia de cada um
+  // 3. diretores de destaque em cada período, os em ascensão, e a filmografia de cada um.
+  // As filmografias mudam pouco: refeitas a cada DIAS_DIRETORES ou quando entram prêmios novos.
+  // Nos outros dias, os diretores se repetem e só o streaming dos filmes extras é revisto, em rodízio.
+  const refazerDiretores = FORCAR.has('diretores') || premiosMudaram || !prevDirs?.directors?.length
+    || idade(estado.diretores, HOJE) >= DIAS_DIRETORES;
+  let directors, extras;
+  if (refazerDiretores) {
+  log(`Diretores: refazendo (${premiosMudaram ? 'prêmios novos' : estado.diretores ? 'última vez em ' + estado.diretores : 'primeira vez'})`);
   const thisYear = new Date().getFullYear(), recentFrom = thisYear - 4;
   const idx = new Map();
   for (const f of wd) for (const d of f.dirs) {
@@ -291,7 +375,7 @@ async function main() {
   // Candidatos a "em ascensão": ao menos um prêmio e nenhum filme premiado anterior a RISING_SINCE.
   // Isso é só uma peneira; quem decide é a data do primeiro longa na filmografia do TMDB.
   const pick = [...top, ...[...idx.values()].filter(d => !topKeys.has(d.k) && d.wins && d.first >= RISING_SINCE)];
-  const extras = {}, festIds = new Set(films.map(f => f.id)), chosen = [];
+  extras = {}; const festIds = new Set(films.map(f => f.id)), chosen = [];
   await pool(pick, 4, async d => {
     let id = d.t;
     if (!id) {
@@ -321,13 +405,29 @@ async function main() {
     for (const m of list) {
       if (festIds.has(m.id) || extras[m.id]) continue;
       const rec = await movie(m.id), wf = byTmdb.get(m.id);
-      extras[m.id] = rec
+      // Fora do streaming, o cartão (apagado) usa os dados da filmografia, sem consultar os detalhes.
+      extras[m.id] = rec?.ok
         ? {...rec, en: wf?.en || null, nf: wf?.nf || null, lk: wf?.lk, aw: wf?.aw || [], d: [d.n]}
-        : {id: m.id, ok: 0, t: m.title, ot: m.original_title, y: m.release_date ? +m.release_date.slice(0, 4) : null, p: m.poster_path || null, ov: m.overview || '', aw: wf?.aw || [], d: [d.n], prov: {}};
+        : {id: m.id, ok: 0, t: m.title, ot: m.original_title, y: rec?.y ?? (m.release_date ? +m.release_date.slice(0, 4) : null), rt: rec?.rt ?? null, p: m.poster_path || null, ov: m.overview || '', aw: wf?.aw || [], d: [d.n], prov: {}};
     }
   });
-  const directors = chosen.sort((a, b) => b.wins - a.wins || b.noms - a.noms || a.n.localeCompare(b.n)).map(({t, first, ...d}) => d);
+  directors = chosen.sort((a, b) => b.wins - a.wins || b.noms - a.noms || a.n.localeCompare(b.n)).map(({t, first, ...d}) => d);
   log(`Diretores: ${directors.length} (${directors.filter(d => d.rising).length} em ascensão), ${Object.keys(extras).length} filmes extras`);
+  estado.diretores = HOJE;
+  } else {
+    // Mesmos diretores de antes. Filmes premiados já foram consultados hoje; os demais, 1/RODIZIO_EXTRAS por dia.
+    directors = prevDirs.directors; extras = {};
+    const ids = Object.keys(prevDirs.extras).map(Number);
+    const hoje = ids.filter(id => !byTmdb.has(id) && daVez(id, HOJE, RODIZIO_EXTRAS));
+    await pool(hoje, 20, async id => { await movie(id); });
+    for (const id of ids) {
+      const old = prevDirs.extras[id], f = byTmdb.get(id);
+      const rec = f ? f.rec : (movies.has(id) ? await movie(id) : undefined);
+      if (!rec) { extras[id] = old; continue; }   // não era a vez dele, ou a consulta falhou: fica como estava
+      extras[id] = rec.ok ? {...old, ...rec} : {...old, ok: 0, prov: {}};
+    }
+    log(`Diretores: mantidos os ${directors.length} de ${estado.diretores}; streaming revisto em ${hoje.length} de ${ids.length} filmes extras (rodízio de ${RODIZIO_EXTRAS} dias)`);
+  }
 
   // 4. notas IMDb / Rotten Tomatoes, aos poucos, dentro da cota diária
   const omdbPath = path.join(CACHE, 'omdb.json');
@@ -344,6 +444,9 @@ async function main() {
   const updated = new Date().toISOString();
   await writeJSON(path.join(OUT, 'filmes.json'), {updated, films});
   await writeJSON(path.join(OUT, 'diretores.json'), {updated, directors, extras});
+
+  await writeJSON(minPath, minCache);
+  await writeJSON(estadoPath, estado);
 
   // 6. o que entrou e saiu do streaming desde a rodada anterior
   const histPath = path.join(OUT, 'mudancas.json');
