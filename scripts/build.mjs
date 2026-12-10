@@ -66,8 +66,8 @@ async function pool(items, n, fn) {
 /* ---------------- Wikidata ---------------- */
 const qid = uri => uri.slice(uri.lastIndexOf('/') + 1);
 const WDQS = 'https://query.wikidata.org/sparql';
-// Espelho do Wikidata da Universidade de Freiburg: muito mais rápido, mas atualizado com alguns dias de atraso.
-// Usado só quando o WDQS estoura o tempo num prêmio.
+// Espelho do Wikidata da Universidade de Freiburg: muito mais rápido que o WDQS, com alguns dias de atraso,
+// o que não importa aqui (as janelas dos festivais duram semanas). Usado para os prêmios.
 const QLEVER = 'https://qlever.dev/api/wikidata';
 const PREFIXES = `PREFIX wd: <http://www.wikidata.org/entity/> PREFIX wdt: <http://www.wikidata.org/prop/direct/> PREFIX p: <http://www.wikidata.org/prop/> PREFIX ps: <http://www.wikidata.org/prop/statement/> PREFIX pq: <http://www.wikidata.org/prop/qualifier/>\n`;
 async function sparql(query, url = WDQS) {
@@ -96,11 +96,8 @@ async function festAwards(labels) {
   }`);
   return rows.map(r => ({q: qid(r.award.value), l: r.awardLabel?.value || ''})).filter(a => a.l && !/^Q\d+$/.test(a.l));
 }
-// since: só prêmios a partir desse ano (pela data do prêmio ou, sem ela, do filme). Usado nas janelas dos festivais.
-async function statements(ids, since = null) {
-  const recent = since ? `OPTIONAL { ?film wdt:P577 ?pd }
-    FILTER(YEAR(COALESCE(?t, ?pd)) >= ${since})` : '';
-  const q = `SELECT ?film ?tmdb ?award ?k ?t WHERE {
+async function statements(ids, url) {
+  return sparql(`SELECT ?film ?tmdb ?award ?k ?t WHERE {
     VALUES ?award { ${ids.map(i => 'wd:' + i).join(' ')} }
     { ?film p:P166 ?st . ?st ps:P166 ?award . BIND("w" AS ?k) }
     UNION { ?film p:P1411 ?st . ?st ps:P1411 ?award . BIND("n" AS ?k) }
@@ -108,13 +105,7 @@ async function statements(ids, since = null) {
     UNION { ?x p:P1411 ?st . ?st ps:P1411 ?award ; pq:P1686 ?film . BIND("n" AS ?k) }
     ?film wdt:P4947 ?tmdb .
     OPTIONAL { ?st pq:P585 ?t }
-    ${recent}
-  }`;
-  try { return await sparql(q); }
-  catch (e) {
-    try { const rows = await sparql(q, QLEVER); console.warn(`  ${ids.join(' ')}: WDQS estourou o tempo; usado o QLever`); return rows; }
-    catch { console.warn('  prêmio ignorado (consulta falhou no WDQS e no QLever):', ids.join(' ')); return []; }
-  }
+  }`, url);
 }
 // Título em inglês, diretores e IDs nos serviços (consulta leve, por lotes).
 async function enrichFilms(list) {
@@ -144,16 +135,25 @@ async function enrichFilms(list) {
   });
 }
 // Prêmios e indicações de um festival, já com o nome do prêmio: [{q, tmdb, a, y, w}].
-async function festivalRows(key, awards, since = null) {
-  // Um prêmio por consulta: juntos, um único item caro (uma categoria ampla) derruba a consulta inteira
-  // por tempo; separados, cada um leva de 0,1 a 2 s no WDQS.
-  const label = new Map(awards.map(a => [a.q, a.l])), out = [];
-  await pool(awards.map(a => [a.q]), 3, async ids => {
-    for (const r of await statements(ids, since)) {
-      const a = label.get(qid(r.award.value)); if (!a) continue;
-      out.push({q: qid(r.film.value), tmdb: +r.tmdb.value, a, y: r.t ? +r.t.value.slice(0, 4) : null, w: r.k.value === 'w' ? 1 : 0});
-    }
-  });
+// Primeiro o QLever, com o festival inteiro numa consulta (uns 12 s até no Oscar). Se falhar, o WDQS,
+// um prêmio por consulta: juntos, um item caro derruba a consulta por tempo; separados, cada um leva segundos.
+async function festivalRows(key, awards) {
+  const label = new Map(awards.map(a => [a.q, a.l]));
+  let rows;
+  try { rows = await statements(awards.map(a => a.q), QLEVER); }
+  catch (e) {
+    console.warn(`  ${key}: QLever falhou (${e.message}); consultando o WDQS prêmio a prêmio`);
+    rows = [];
+    await pool(awards, 3, async a => {
+      try { rows.push(...await statements([a.q], WDQS)); }
+      catch { console.warn('  prêmio ignorado (consulta falhou):', a.q); }
+    });
+  }
+  const out = [];
+  for (const r of rows) {
+    const a = label.get(qid(r.award.value)); if (!a) continue;
+    out.push({q: qid(r.film.value), tmdb: +r.tmdb.value, a, y: r.t ? +r.t.value.slice(0, 4) : null, w: r.k.value === 'w' ? 1 : 0});
+  }
   return out;
 }
 // Reconstrução completa (mensal): todos os prêmios de todos os festivais, desde sempre.
@@ -171,15 +171,15 @@ async function loadWikidata() {
   log(`Wikidata: ${films.length} filmes com ID do TMDB`);
   return {films, awards: awardsBy};
 }
-// Janela de festival: só os prêmios deste ano e do anterior, juntados à cópia existente.
+// Janela de festival: o festival inteiro de novo (é rápido no QLever), juntado à cópia existente.
 async function refreshFestival(snap, key) {
   const t = Date.now();
   const awards = snap.awards?.[key] || await festAwards(FESTS[key]);
   (snap.awards ??= {})[key] = awards;
-  const rows = await festivalRows(key, awards, new Date().getFullYear() - 1);
+  const rows = await festivalRows(key, awards);
   const {novos, entraram} = juntarPremios(snap.films, key, rows);
   if (novos.length) await enrichFilms(novos);
-  log(`Wikidata ${key} (janela do festival): ${rows.length} registros recentes, ${entraram} prêmios novos, ${novos.length} filmes novos, em ${Math.round((Date.now() - t) / 1000)}s`);
+  log(`Wikidata ${key} (janela do festival): ${rows.length} registros, ${entraram} prêmios novos, ${novos.length} filmes novos, em ${Math.round((Date.now() - t) / 1000)}s`);
   return entraram;
 }
 
@@ -291,7 +291,7 @@ async function refreshRatings(cache, ids) {
 async function main() {
   const t0 = Date.now();
   // 1. prêmios. Reconstrução completa a cada WD_MAX_AGE_DAYS (padrão 30); nas janelas dos festivais
-  // (data/calendario.json), só os prêmios recentes do festival, todo dia; fora delas, nenhuma consulta.
+  // (data/calendario.json), o festival de novo, todo dia, pelo QLever; fora delas, nenhuma consulta.
   const snapPath = path.join(CACHE, 'wikidata.json');
   const snap = await readJSON(snapPath, null);
   const estadoPath = path.join(CACHE, 'estado.json');

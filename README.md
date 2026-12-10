@@ -29,7 +29,7 @@ O robô roda todo dia, mas só refaz o que pode ter mudado:
 |---|---|---|
 | Streaming no Brasil dos filmes premiados (o que alimenta **Novidades**) | TMDB | Todo dia, todos os filmes (consulta leve, só a disponibilidade). |
 | Capa, sinopse, elenco, trailer, classificação | TMDB | Quando o filme entra no streaming, e depois a cada 30 dias. |
-| Prêmios e indicações, título em inglês, diretores, IDs nos serviços | Wikidata | **Nas janelas dos festivais** (`data/calendario.json`): todo dia, só os prêmios recentes daquele festival. **Reconstrução completa** a cada 30 dias (cerca de 1h30). Fora disso, nenhuma consulta. Se falhar, usa a cópia anterior (`data/wikidata.json`). |
+| Prêmios e indicações, título em inglês, diretores, IDs nos serviços | Wikidata | **Nas janelas dos festivais** (`data/calendario.json`): todo dia, aquele festival de novo. **Reconstrução completa** a cada 30 dias. Os prêmios vêm do [QLever](https://qlever.dev), espelho rápido do Wikidata (segundos por festival, com alguns dias de atraso); se ele falhar, do Wikidata direto, prêmio a prêmio. Fora disso, nenhuma consulta. Se falhar, usa a cópia anterior (`data/wikidata.json`). |
 | Filmografia dos 60 diretores de destaque em cada período de 20 anos e dos em ascensão (primeiro longa a partir de 2015). Contam só prêmios de direção e de filme | TMDB | A cada 7 dias, ou no dia em que entram prêmios novos. Nos outros dias, o streaming dos filmes da filmografia é revisto em rodízio: um terço por dia. |
 | IMDb e Rotten Tomatoes | OMDb | Até 950 consultas por dia: primeiro os filmes sem nota, depois as notas com mais de 30 dias. |
 
