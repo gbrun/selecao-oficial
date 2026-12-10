@@ -72,18 +72,21 @@ const QLEVER = 'https://qlever.dev/api/wikidata';
 const PREFIXES = `PREFIX wd: <http://www.wikidata.org/entity/> PREFIX wdt: <http://www.wikidata.org/prop/direct/> PREFIX p: <http://www.wikidata.org/prop/> PREFIX ps: <http://www.wikidata.org/prop/statement/> PREFIX pq: <http://www.wikidata.org/prop/qualifier/>\n`;
 async function sparql(query, url = WDQS) {
   if (url === QLEVER) query = PREFIXES + query;
+  const host = new URL(url).host;
   for (let a = 0; a < 4; a++) {
+    const t = Date.now();
     const r = await fetch(url, {
       method: 'POST',
       headers: {'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/sparql-results+json'},
       body: new URLSearchParams({query}), signal: AbortSignal.timeout(90000)
-    }).catch(() => null);
-    if (r?.ok) { try { return (await r.json()).results.bindings; } catch { if (a >= 1) throw new Error('timeout'); continue; } }   // JSON cortado = estourou o tempo
-    if (r?.status === 429) { await sleep(1000 * Math.max(65, +r.headers.get('retry-after') || 0)); continue; }
-    if (r && [500, 502, 504].includes(r.status) && a >= 1) throw new Error('timeout');
-    await sleep(4000 * (a + 1));
+    }).catch(e => ({status: e.name === 'TimeoutError' ? 'sem resposta em 90 s' : e.cause?.code || e.message}));
+    if (r.ok) { try { return (await r.json()).results.bindings; } catch { r.status = 'resposta cortada'; } }   // JSON cortado = estourou o tempo
+    const wait = r.status === 429 ? Math.min(120, Math.max(65, +r.headers.get('retry-after') || 0)) : 4 * (a + 1);
+    console.warn(`  ${host}: tentativa ${a + 1} falhou (${r.status}) após ${Math.round((Date.now() - t) / 1000)} s; nova tentativa em ${wait} s`);
+    if ([500, 502, 504, 'resposta cortada', 'sem resposta em 90 s'].includes(r.status) && a >= 1) throw new Error('timeout');
+    await sleep(1000 * wait);
   }
-  throw new Error('Wikidata indisponível');
+  throw new Error(`${host} indisponível`);
 }
 async function festAwards(labels) {
   const rows = await sparql(`SELECT DISTINCT ?award ?awardLabel WHERE {
