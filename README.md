@@ -1,6 +1,6 @@
 # Seleção Oficial
 
-Filmes premiados e indicados em Cannes, Veneza, Berlim, Oscar, Globo de Ouro, Sundance e Toronto que estão disponíveis na Netflix, Prime Video, Disney+, HBO Max, Apple TV e Google TV no Brasil.
+Filmes premiados e indicados em Cannes, Veneza, Berlim, Oscar, Globo de Ouro, Sundance e Toronto que estão disponíveis na Netflix, Prime Video, Disney+, HBO Max, Apple TV e Google TV no **Brasil, Estados Unidos, Espanha, México e Argentina**, em português, inglês ou espanhol.
 
 Um robô roda todo dia às **05:47 (Brasília)** no GitHub Actions. Ele consulta Wikidata, TMDB e OMDb com as suas chaves, que ficam guardadas em Secrets, e publica uma página estática no GitHub Pages. O site é público, mas as chaves não aparecem em lugar nenhum.
 
@@ -40,6 +40,15 @@ Os registros de quando cada parte foi refeita ficam em `data/estado.json`; ano e
 **Refazer na hora**: Actions → *Atualizar catálogo* → **Run workflow**, e escolha em *forcar*: `diretores`, `detalhes`, `premios` (reconstrução completa do Wikidata) ou tudo.
 
 Travas de segurança: se a coleta trouxer menos da metade dos filmes do dia anterior, o robô para e mantém o site como estava.
+
+## Países e idiomas
+
+- **Países:** Brasil, Estados Unidos, Espanha, México e Argentina. A consulta diária de streaming do TMDB já traz todos os países; o robô guarda esses cinco (`PAISES` em `scripts/build.mjs`).
+- **Idiomas:** português, inglês e espanhol. Os textos em português ficam em `filmes.json`; os outros, em `public/data/textos/<idioma>.json` (título local, sinopse, gêneros, nomes dos prêmios e biografias dos diretores). O espanhol tem duas versões (`es-ES` e `es-MX`), porque os títulos mudam entre a Espanha e a América Latina; a Argentina usa a latino-americana.
+- **Detecção:** o idioma vem da TV ou do navegador; o país, do fuso horário do aparelho (o idioma não diz onde a pessoa está) e, se não der, da região do idioma. Os seletores no topo da página trocam os dois e ficam guardados no aparelho.
+- **Na TV:** o app passa ao site o idioma e a região da TV. Para isso, reinstale o app uma vez com `./tv/build.sh`; sem reinstalar, vale o idioma do navegador da TV e o fuso horário.
+- **Novidades:** cada país tem a sua (`mudancas.json` é o Brasil; os outros, `mudancas-<PAÍS>.json`). Um país novo começa a contar no dia seguinte ao primeiro em que foi guardado.
+- **Custo:** o streaming continua numa consulta por filme por dia. Os textos nos outros idiomas são baixados quando o filme entra no catálogo de algum dos países e depois a cada 30 dias, junto com os outros detalhes.
 
 ## Ajustes
 

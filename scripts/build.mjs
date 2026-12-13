@@ -109,7 +109,8 @@ async function festAwards(labels) {
     SERVICE wikibase:label { bd:serviceParam wikibase:language "pt-br,pt,en,mul". }
   }`);
   // l (português) é a chave usada nos filmes; le e ls são as traduções para os outros idiomas.
-  return rows.map(r => ({q: qid(r.award.value), l: r.awardLabel?.value || '', le: r.le?.value || null, ls: r.ls?.value || null}))
+  const limpa = v => v ? v.replace(/^(Anexo|Annex|List of):\s*/i, '') : null;   // alguns rótulos são nomes de listas da Wikipédia
+  return rows.map(r => ({q: qid(r.award.value), l: r.awardLabel?.value || '', le: limpa(r.le?.value), ls: limpa(r.ls?.value)}))
     .filter(a => a.l && !/^Q\d+$/.test(a.l));
 }
 async function statements(ids, url) {
@@ -153,11 +154,13 @@ async function enrichFilms(list) {
 // Prêmios e indicações de um festival, já com o nome do prêmio: [{q, tmdb, a, y, w}].
 // Primeiro o QLever, com o festival inteiro numa consulta (uns 12 s até no Oscar). Se falhar, o WDQS,
 // um prêmio por consulta: juntos, um item caro derruba a consulta por tempo; separados, cada um leva segundos.
-async function festivalRows(key, awards) {
+// reserva = false (janela de festival): se o QLever falhar, o festival fica para o dia seguinte.
+async function festivalRows(key, awards, reserva = true) {
   const label = new Map(awards.map(a => [a.q, a.l]));
   let rows;
   try { rows = await statements(awards.map(a => a.q), QLEVER); }
   catch (e) {
+    if (!reserva) throw new Error(`QLever falhou (${e.message}); fica para a próxima rodada`);
     console.warn(`  ${key}: QLever falhou (${e.message}); consultando o WDQS prêmio a prêmio`);
     rows = [];
     await pool(awards, 3, async a => {
@@ -192,7 +195,7 @@ async function refreshFestival(snap, key) {
   const t = Date.now();
   const awards = snap.awards?.[key] || await festAwards(FESTS[key]);
   (snap.awards ??= {})[key] = awards;
-  const rows = await festivalRows(key, awards);
+  const rows = await festivalRows(key, awards, false);
   const {novos, entraram} = juntarPremios(snap.films, key, rows);
   if (novos.length) await enrichFilms(novos);
   log(`Wikidata ${key} (janela do festival): ${rows.length} registros, ${entraram} prêmios novos, ${novos.length} filmes novos, em ${Math.round((Date.now() - t) / 1000)}s`);
@@ -266,7 +269,8 @@ async function details(id, ok) {
   const enOv = tx['en-US']?.[1] || '';
   let ov = d.overview || '';
   if (ok && !ov) ov = enOv;
-  for (const L of OUTROS_IDIOMAS) if (tx[L] && !tx[L][1]) tx[L][1] = enOv || ov;
+  // Sinopse vazia: primeiro a outra variante do mesmo idioma (es-MX ↔ es-ES), depois inglês, depois português.
+  for (const L of OUTROS_IDIOMAS) if (tx[L] && !tx[L][1]) tx[L][1] = OUTROS_IDIOMAS.filter(o => o !== L && o.slice(0, 2) === L.slice(0, 2)).map(o => tx[o]?.[1]).find(Boolean) || enOv || ov;
   const det = {id, t: d.title, ot: d.original_title, ol: d.original_language,
     y: d.release_date ? +d.release_date.slice(0, 4) : null, rt: d.runtime || null, p: d.poster_path || null,
     ov, g: (d.genres || []).map(g => g.name), imdb: d.imdb_id || null,
