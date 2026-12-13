@@ -19,7 +19,17 @@ cat > "$OUT/index.html" <<'HTML'
 <iframe id="f" allow="autoplay; encrypted-media; fullscreen"></iframe>
 <script>
 var f = document.getElementById('f'), ORIGIN = new URL('__URL__').origin;
-f.src = '__URL__?tv=1&_=' + Date.now();   // o Pages deixa o HTML em cache por 10 min; isso força a versão nova a cada abertura
+// Passa ao site o idioma e a região da TV (hl, gl); sem eles, o site usa o idioma do navegador e o fuso horário.
+// O _= força a versão nova da página a cada abertura (o Pages deixa o HTML em cache por 10 min).
+var started = false;
+function go(q){ if (started) return; started = true; f.src = '__URL__?tv=1' + q + '&_=' + Date.now(); }
+try {
+  tizen.systeminfo.getPropertyValue('LOCALE', function(l){
+    var hl = String(l.language || '').replace('_', '-'), gl = (String(l.country || l.language || '').split(/[_-]/)[1] || '');
+    go('&hl=' + encodeURIComponent(hl) + '&gl=' + encodeURIComponent(gl));
+  }, function(){ go(''); });
+} catch(x){ go(''); }
+setTimeout(function(){ go(''); }, 1500);
 f.focus(); f.addEventListener('load', function(){ f.focus(); f.contentWindow.focus(); });
 function reply(id, o){ o.so = 'tv-res'; o.id = id; f.contentWindow.postMessage(o, '*'); }
 addEventListener('message', function(e){

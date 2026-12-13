@@ -26,6 +26,12 @@ const DIAS_DETALHES = +(process.env.DIAS_DETALHES || 30);   // elenco, trailer, 
 const DIAS_DIRETORES = +(process.env.DIAS_DIRETORES || 7);  // filmografias dos diretores
 const RODIZIO_EXTRAS = +(process.env.RODIZIO_EXTRAS || 3);  // streaming dos filmes extras: 1/3 por dia
 const HOJE = diaBR(Date.now());
+// Países: a mesma consulta diária de streaming do TMDB já traz todos; aqui só escolhemos quais guardar.
+// Idiomas dos textos (título local, sinopse, gêneros, prêmios, biografias). pt-BR vai dentro de filmes.json;
+// os outros, em data/textos/<idioma>.json. O espanhol tem duas versões: os títulos mudam entre Espanha e América Latina.
+const PAISES = ['BR', 'US', 'ES', 'MX', 'AR'];
+const IDIOMAS = ['pt-BR', 'en-US', 'es-ES', 'es-MX'];
+const OUTROS_IDIOMAS = IDIOMAS.slice(1);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
@@ -92,15 +98,20 @@ async function sparql(query, url = WDQS) {
   throw new Error(`${host} indisponível`);
 }
 async function festAwards(labels) {
-  const rows = await sparql(`SELECT DISTINCT ?award ?awardLabel WHERE {
+  const rows = await sparql(`SELECT DISTINCT ?award ?awardLabel ?le ?ls WHERE {
     VALUES ?fname { ${labels.map(l => `"${l}"@en`).join(' ')} }
     ?fest rdfs:label ?fname .
     { ?award (wdt:P31|wdt:P279|wdt:P361|wdt:P1027)? ?fest . }
     # Os prêmios de Cannes (Palma de Ouro etc.) são de uma categoria, e só ela aponta para o festival.
     UNION { ?cat wdt:P1027 ?fest . ?award wdt:P31 ?cat . }
+    OPTIONAL { ?award rdfs:label ?le FILTER(LANG(?le) = "en") }
+    OPTIONAL { ?award rdfs:label ?ls FILTER(LANG(?ls) = "es") }
     SERVICE wikibase:label { bd:serviceParam wikibase:language "pt-br,pt,en,mul". }
   }`);
-  return rows.map(r => ({q: qid(r.award.value), l: r.awardLabel?.value || ''})).filter(a => a.l && !/^Q\d+$/.test(a.l));
+  // l (português) é a chave usada nos filmes; le e ls são as traduções para os outros idiomas.
+  const limpa = v => v ? v.replace(/^(Anexo|Annex|List of):\s*/i, '') : null;   // alguns rótulos são nomes de listas da Wikipédia
+  return rows.map(r => ({q: qid(r.award.value), l: r.awardLabel?.value || '', le: limpa(r.le?.value), ls: limpa(r.ls?.value)}))
+    .filter(a => a.l && !/^Q\d+$/.test(a.l));
 }
 async function statements(ids, url) {
   return sparql(`SELECT ?film ?tmdb ?award ?k ?t WHERE {
@@ -143,11 +154,13 @@ async function enrichFilms(list) {
 // Prêmios e indicações de um festival, já com o nome do prêmio: [{q, tmdb, a, y, w}].
 // Primeiro o QLever, com o festival inteiro numa consulta (uns 12 s até no Oscar). Se falhar, o WDQS,
 // um prêmio por consulta: juntos, um item caro derruba a consulta por tempo; separados, cada um leva segundos.
-async function festivalRows(key, awards) {
+// reserva = false (janela de festival): se o QLever falhar, o festival fica para o dia seguinte.
+async function festivalRows(key, awards, reserva = true) {
   const label = new Map(awards.map(a => [a.q, a.l]));
   let rows;
   try { rows = await statements(awards.map(a => a.q), QLEVER); }
   catch (e) {
+    if (!reserva) throw new Error(`QLever falhou (${e.message}); fica para a próxima rodada`);
     console.warn(`  ${key}: QLever falhou (${e.message}); consultando o WDQS prêmio a prêmio`);
     rows = [];
     await pool(awards, 3, async a => {
@@ -182,7 +195,7 @@ async function refreshFestival(snap, key) {
   const t = Date.now();
   const awards = snap.awards?.[key] || await festAwards(FESTS[key]);
   (snap.awards ??= {})[key] = awards;
-  const rows = await festivalRows(key, awards);
+  const rows = await festivalRows(key, awards, false);
   const {novos, entraram} = juntarPremios(snap.films, key, rows);
   if (novos.length) await enrichFilms(novos);
   log(`Wikidata ${key} (janela do festival): ${rows.length} registros, ${entraram} prêmios novos, ${novos.length} filmes novos, em ${Math.round((Date.now() - t) / 1000)}s`);
@@ -222,7 +235,10 @@ const castOf = d => [...(d.credits?.cast || [])].sort((a, b) => a.order - b.orde
 // Classificação indicativa no Brasil. O TMDB traz texto livre ("14 anos", "Livre", "PG"):
 // fica só o que for da escala brasileira (L, 10, 12, 14, 16, 18).
 const rating = c => /\b(1[02468])\b/.exec(c)?.[1] || (/\b(l|livre)\b/i.test(c) ? 'L' : null);
-const certOf = d => (d.release_dates?.results || []).find(r => r.iso_3166_1 === 'BR')?.release_dates.map(r => rating(r.certification || '')).find(Boolean) || null;
+// Nos outros países, a classificação vai como vem (PG-13, 16, B15...).
+const certOf = (d, c = 'BR') => (d.release_dates?.results || []).find(r => r.iso_3166_1 === c)?.release_dates
+  .map(r => c === 'BR' ? rating(r.certification || '') : (r.certification || '').trim() || null).find(Boolean) || null;
+const certsOf = d => Object.fromEntries(PAISES.map(c => [c, certOf(d, c)]).filter(([, v]) => v));
 // Streaming muda todo dia; o resto (elenco, trailer, sinopse...) quase nunca. Por isso são duas consultas:
 // providers() roda todo dia, details() só quando o filme entra no streaming ou os detalhes passam de DIAS_DETALHES.
 const detCache = new Map();   // id -> detalhes já publicados (filmes.json e extras), com dt = dia da consulta
@@ -231,21 +247,34 @@ let detalhesBaixados = 0;
 async function providers(id) {
   const d = await tmdb(`/movie/${id}/watch/providers`);
   if (!d) return d;
-  const br = d.results?.BR, prov = {};
-  if (br) for (const [list, kind] of [['flatrate', 'sub'], ['ads', 'sub'], ['free', 'sub'], ['rent', 'rent'], ['buy', 'rent']])
-    for (const p of br[list] || []) { const s = svcOf(p); if (s) prov[s] = (kind === 'sub' || prov[s] === 'sub') ? 'sub' : 'rent'; }
-  return prov;
+  const pv = {};
+  for (const c of PAISES) {
+    const r = d.results?.[c], prov = {};
+    if (r) for (const [list, kind] of [['flatrate', 'sub'], ['ads', 'sub'], ['free', 'sub'], ['rent', 'rent'], ['buy', 'rent']])
+      for (const p of r[list] || []) { const s = svcOf(p); if (s) prov[s] = (kind === 'sub' || prov[s] === 'sub') ? 'sub' : 'rent'; }
+    if (Object.keys(prov).length) pv[c] = prov;
+  }
+  return pv;   // {BR: {netflix: 'sub'}, US: {...}}: só os países onde o filme está em algum dos serviços
 }
 async function details(id, ok) {
   const d = await tmdb(`/movie/${id}`, {language: 'pt-BR', append_to_response: 'videos,credits,release_dates', include_video_language: 'pt,en,null'});
   if (!d) return d;
   detalhesBaixados++;
+  // Textos nos outros idiomas, só para filmes que aparecem no catálogo. Sinopse vazia num idioma: vale a em inglês.
+  const tx = {};
+  if (ok) await Promise.all(OUTROS_IDIOMAS.map(async L => {
+    const e = await tmdb(`/movie/${id}`, {language: L});
+    if (e) tx[L] = [e.title || d.title, e.overview || '', (e.genres || []).map(g => g.name)];
+  }));
+  const enOv = tx['en-US']?.[1] || '';
   let ov = d.overview || '';
-  if (ok && !ov) ov = (await tmdb(`/movie/${id}`, {language: 'en-US'}))?.overview || '';
+  if (ok && !ov) ov = enOv;
+  // Sinopse vazia: primeiro a outra variante do mesmo idioma (es-MX ↔ es-ES), depois inglês, depois português.
+  for (const L of OUTROS_IDIOMAS) if (tx[L] && !tx[L][1]) tx[L][1] = OUTROS_IDIOMAS.filter(o => o !== L && o.slice(0, 2) === L.slice(0, 2)).map(o => tx[o]?.[1]).find(Boolean) || enOv || ov;
   const det = {id, t: d.title, ot: d.original_title, ol: d.original_language,
     y: d.release_date ? +d.release_date.slice(0, 4) : null, rt: d.runtime || null, p: d.poster_path || null,
     ov, g: (d.genres || []).map(g => g.name), imdb: d.imdb_id || null,
-    va: d.vote_average ? +d.vote_average.toFixed(1) : null, vc: d.vote_count || 0, tr: pickTrailer(d), cast: castOf(d), cert: certOf(d), dt: HOJE};
+    va: d.vote_average ? +d.vote_average.toFixed(1) : null, vc: d.vote_count || 0, tr: pickTrailer(d), cast: castOf(d), cert: certOf(d), ct: certsOf(d), tx, dt: HOJE};
   detCache.set(id, det);
   return det;
 }
@@ -253,19 +282,21 @@ const movies = new Map();
 function movie(id) { if (!movies.has(id)) movies.set(id, fetchMovie(id)); return movies.get(id); }
 // undefined: a consulta falhou; null: o TMDB não conhece o filme. Fora do streaming, o registro
 // só traz ano e duração (o que os diretores usam); disponível, traz tudo.
+// ok: está em algum dos serviços em algum dos PAISES. prov repete o Brasil (compatibilidade).
 async function fetchMovie(id) {
-  const prov = await providers(id);
-  if (!prov) return prov;
-  const ok = Object.keys(prov).length > 0;
+  const pv = await providers(id);
+  if (!pv) return pv;
+  const ok = Object.keys(pv).length > 0;
   let det = detCache.get(id);
-  const vencido = !det || FORCAR.has('detalhes') || idadeDetalhes(det, HOJE, DIAS_DETALHES) >= DIAS_DETALHES;
+  const vencido = !det || FORCAR.has('detalhes') || idadeDetalhes(det, HOJE, DIAS_DETALHES) >= DIAS_DETALHES
+    || (ok && OUTROS_IDIOMAS.some(L => !det.tx?.[L]));
   if ((ok && vencido) || !minCache[id]) {
     const d = await details(id, ok);
     if (d) det = d; else if (d === null) return null; else if (ok && !det) return undefined;
   }
   if (det) minCache[id] = [det.y, det.rt];
   const [y = null, rt = null] = minCache[id] || [];
-  return ok ? {...det, id, ok: 1, prov} : {id, ok: 0, y, rt, prov};
+  return ok ? {...det, id, ok: 1, pv, prov: pv.BR || {}} : {id, ok: 0, y, rt, pv: {}, prov: {}};
 }
 
 /* ---------------- OMDb (incremental) ---------------- */
@@ -303,7 +334,7 @@ async function main() {
   const estadoPath = path.join(CACHE, 'estado.json');
   const estado = await readJSON(estadoPath, {});
   const cal = await readJSON(path.join(CACHE, 'calendario.json'), {janelas: []});
-  let wd = null, premiosMudaram = false;
+  let wd = null, premiosMudaram = false, awardsAll = {};
   const maxAge = +(process.env.WD_MAX_AGE_DAYS || 30) * DAY;
   const completa = FORCAR.has('premios') || !snap || snap.v !== WD_VERSION || Date.now() - snap.ts >= maxAge;
   if (completa) {
@@ -311,10 +342,10 @@ async function main() {
     let full = null;
     try { full = await loadWikidata(); } catch (e) { console.warn('Wikidata falhou:', e.message); }
     if (full && snap && full.films.length < snap.films.length * 0.8) { console.warn(`Wikidata veio incompleto (${full.films.length} vs ${snap.films.length}); usando a cópia anterior`); full = null; }
-    if (full) { wd = full.films; premiosMudaram = true; await writeJSON(snapPath, {ts: Date.now(), v: WD_VERSION, awards: full.awards, films: wd}); }
+    if (full) { wd = full.films; premiosMudaram = true; awardsAll = full.awards; await writeJSON(snapPath, {ts: Date.now(), v: WD_VERSION, awards: full.awards, films: wd}); }
   }
   if (!wd && snap) {
-    wd = snap.films;
+    wd = snap.films; awardsAll = snap.awards ??= {};
     const quentes = completa ? [] : festivaisQuentes(cal.janelas, HOJE);
     if (!completa) log(`Wikidata: cópia de ${diaBR(snap.ts)}; ${quentes.length ? 'janela aberta: ' + quentes.join(', ') : 'nenhum festival em janela, sem consultas'}`);
     let sujo = quentes.length > 0;
@@ -329,6 +360,20 @@ async function main() {
     if (sujo) await writeJSON(snapPath, snap);   // mantém ts: a idade é a da última completa
   }
   if (!wd) throw new Error('Sem dados de prêmios: o Wikidata falhou e não há cópia anterior.');
+  // Nomes dos prêmios nos outros idiomas: vêm com a lista de prêmios de cada festival (1 consulta rápida por festival).
+  const semNomes = Object.keys(FESTS).filter(k => !awardsAll[k]?.some(a => 'le' in a));
+  for (const k of semNomes) {
+    try { awardsAll[k] = await festAwards(FESTS[k]); } catch (e) { console.warn(`Nomes dos prêmios de ${k} indisponíveis (${e.message})`); }
+  }
+  if (semNomes.length) {
+    log(`Wikidata: nomes dos prêmios em inglês e espanhol para ${semNomes.join(', ')}`);
+    if (snap && wd === snap.films) await writeJSON(snapPath, snap); else await writeJSON(snapPath, {ts: Date.now(), v: WD_VERSION, awards: awardsAll, films: wd});
+  }
+  const nomesPremios = {'en-US': {}, 'es-ES': {}, 'es-MX': {}};
+  for (const a of Object.values(awardsAll).flat()) {
+    if (a.le) nomesPremios['en-US'][a.l] = a.le;
+    if (a.ls || a.le) nomesPremios['es-ES'][a.l] = nomesPremios['es-MX'][a.l] = a.ls || a.le;   // sem nome em espanhol, vale o inglês
+  }
   const byTmdb = new Map(wd.map(f => [f.tmdb, f]));
 
   // 2. streaming no Brasil para todos os filmes premiados/indicados
@@ -336,10 +381,12 @@ async function main() {
   const prev = await readJSON(path.join(OUT, 'filmes.json'), null);
   const prevDirs = await readJSON(path.join(OUT, 'diretores.json'), null);
   const before = new Map((prev?.films || []).map(f => [f.id, f]));
+  const prevTextos = Object.fromEntries(await Promise.all(OUTROS_IDIOMAS.map(async L => [L, await readJSON(path.join(OUT, 'textos', L + '.json'), {})])));
+  const textoAnterior = (L, id) => prevTextos[L].films?.[id];
   const minPath = path.join(CACHE, 'tmdb.json');
   minCache = await readJSON(minPath, {});
   for (const f of [...(prev?.films || []), ...Object.values(prevDirs?.extras || {})]) {
-    if (f.ok) detCache.set(f.id, f);
+    if (f.ok) detCache.set(f.id, {...f, tx: Object.fromEntries(OUTROS_IDIOMAS.map(L => [L, textoAnterior(L, f.id)]).filter(([, v]) => v))});
     if (!minCache[f.id] && f.y !== undefined && f.rt !== undefined) minCache[f.id] = [f.y ?? null, f.rt ?? null];
   }
   let n = 0, failed = 0;
@@ -354,12 +401,13 @@ async function main() {
   if (failed > wd.length * 0.2) throw new Error('O TMDB falhou em mais de 20% dos filmes; mantendo os dados anteriores.');
   const films = wd.filter(f => f.rec?.ok).map(f => ({...f.rec, en: f.en, nf: f.nf, lk: f.lk, aw: f.aw,
     d: f.dirs.map(d => d.n).filter(Boolean), dk: f.dirs.map(d => d.t ? 't' + d.t : 'q' + d.q)}));
-  log(`TMDB: ${films.length} de ${wd.length} disponíveis no Brasil; ${detalhesBaixados} detalhes baixados`);
+  log(`TMDB: ${films.length} de ${wd.length} disponíveis em algum país (${PAISES.map(c => c + ' ' + films.filter(f => f.pv?.[c]).length).join(', ')}); ${detalhesBaixados} detalhes baixados`);
 
   // 3. diretores de destaque em cada período, os em ascensão, e a filmografia de cada um.
   // As filmografias mudam pouco: refeitas a cada DIAS_DIRETORES ou quando entram prêmios novos.
   // Nos outros dias, os diretores se repetem e só o streaming dos filmes extras é revisto, em rodízio.
-  const refazerDiretores = FORCAR.has('diretores') || premiosMudaram || !prevDirs?.directors?.length
+  const semBios = prevDirs?.directors?.length && !OUTROS_IDIOMAS.every(L => prevTextos[L].bio);
+  const refazerDiretores = FORCAR.has('diretores') || premiosMudaram || !prevDirs?.directors?.length || semBios
     || idade(estado.diretores, HOJE) >= DIAS_DIRETORES;
   let directors, extras;
   if (refazerDiretores) {
@@ -394,9 +442,12 @@ async function main() {
       id = (s?.results?.find(p => p.known_for_department === 'Directing') || s?.results?.[0])?.id;
     }
     if (!id) return;
-    const [p, cr] = await Promise.all([tmdb(`/person/${id}`, {language: 'pt-BR'}), tmdb(`/person/${id}/movie_credits`, {language: 'pt-BR'})]);
-    let bio = p?.biography || (await tmdb(`/person/${id}`))?.biography || '';
-    if (bio.length > 600) bio = bio.slice(0, 600).replace(/\s\S*$/, '') + '…';
+    const [p, cr, pe, ps] = await Promise.all([tmdb(`/person/${id}`, {language: 'pt-BR'}), tmdb(`/person/${id}/movie_credits`, {language: 'pt-BR'}),
+      tmdb(`/person/${id}`, {language: 'en-US'}), tmdb(`/person/${id}`, {language: 'es-ES'})]);
+    const corta = b => b.length > 600 ? b.slice(0, 600).replace(/\s\S*$/, '') + '…' : b;
+    const bioEn = pe?.biography || '';   // sem language, o TMDB devolve em inglês
+    const bio = corta(p?.biography || bioEn), bioEs = corta(ps?.biography || bioEn);
+    d.bios = {'en-US': corta(bioEn), 'es-ES': bioEs, 'es-MX': bioEs};
     const seen = new Set();
     const list = (cr?.crew || []).filter(m => m.job === 'Director' && !seen.has(m.id) && seen.add(m.id))
       .sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0'));
@@ -419,7 +470,7 @@ async function main() {
       // Fora do streaming, o cartão (apagado) usa os dados da filmografia, sem consultar os detalhes.
       extras[m.id] = rec?.ok
         ? {...rec, en: wf?.en || null, nf: wf?.nf || null, lk: wf?.lk, aw: wf?.aw || [], d: [d.n]}
-        : {id: m.id, ok: 0, t: m.title, ot: m.original_title, y: rec?.y ?? (m.release_date ? +m.release_date.slice(0, 4) : null), rt: rec?.rt ?? null, p: m.poster_path || null, ov: m.overview || '', aw: wf?.aw || [], d: [d.n], prov: {}};
+        : {id: m.id, ok: 0, t: m.title, ot: m.original_title, y: rec?.y ?? (m.release_date ? +m.release_date.slice(0, 4) : null), rt: rec?.rt ?? null, p: m.poster_path || null, ov: m.overview || '', aw: wf?.aw || [], d: [d.n], pv: {}, prov: {}};
     }
   });
   directors = chosen.sort((a, b) => b.wins - a.wins || b.noms - a.noms || a.n.localeCompare(b.n)).map(({t, first, ...d}) => d);
@@ -435,7 +486,7 @@ async function main() {
       const old = prevDirs.extras[id], f = byTmdb.get(id);
       const rec = f ? f.rec : (movies.has(id) ? await movie(id) : undefined);
       if (!rec) { extras[id] = old; continue; }   // não era a vez dele, ou a consulta falhou: fica como estava
-      extras[id] = rec.ok ? {...old, ...rec} : {...old, ok: 0, prov: {}};
+      extras[id] = rec.ok ? {...old, ...rec} : {...old, ok: 0, pv: {}, prov: {}};
     }
     log(`Diretores: mantidos os ${directors.length} de ${estado.diretores}; streaming revisto em ${hoje.length} de ${ids.length} filmes extras (rodízio de ${RODIZIO_EXTRAS} dias)`);
   }
@@ -453,19 +504,41 @@ async function main() {
   // 5. trava de segurança: não sobrescreve um catálogo bom com um quebrado
   if (prev && films.length < prev.films.length * 0.5) throw new Error(`Só ${films.length} filmes (antes ${prev.films.length}); mantendo os dados anteriores.`);
   const updated = new Date().toISOString();
-  await writeJSON(path.join(OUT, 'filmes.json'), {updated, films});
-  await writeJSON(path.join(OUT, 'diretores.json'), {updated, directors, extras});
+  // Textos dos outros idiomas saem dos registros para data/textos/<idioma>.json; quem não foi consultado hoje
+  // (rodízio, falha) fica com o texto da rodada anterior.
+  const textos = Object.fromEntries(OUTROS_IDIOMAS.map(L => [L, {updated, films: {}, bio: {}, aw: nomesPremios[L]}]));
+  const separa = r => {
+    for (const L of OUTROS_IDIOMAS) { const t = r.tx?.[L] || (r.ok ? textoAnterior(L, r.id) : null); if (t) textos[L].films[r.id] = t; }
+    const {tx, ...base} = r; return base;
+  };
+  const filmsOut = films.map(separa);
+  const extrasOut = Object.fromEntries(Object.entries(extras).map(([id, r]) => [id, separa(r)]));
+  const directorsOut = directors.map(({bios, ...d}) => {
+    for (const L of OUTROS_IDIOMAS) { const b = bios?.[L] ?? prevTextos[L].bio?.[d.k]; if (b) textos[L].bio[d.k] = b; }
+    return d;
+  });
+  await writeJSON(path.join(OUT, 'filmes.json'), {updated, paises: PAISES, films: filmsOut});
+  await writeJSON(path.join(OUT, 'diretores.json'), {updated, directors: directorsOut, extras: extrasOut});
+  for (const L of OUTROS_IDIOMAS) await writeJSON(path.join(OUT, 'textos', L + '.json'), textos[L]);
 
   await writeJSON(minPath, minCache);
   await writeJSON(estadoPath, estado);
 
-  // 6. o que entrou e saiu do streaming desde a rodada anterior
-  const histPath = path.join(OUT, 'mudancas.json');
-  const hist = await readJSON(histPath, null);
-  const {tracked, pending} = acompanhados(new Set((snap?.films || []).map(f => f.tmdb)), hist?.pending || [], unknown);
-  const changes = prev ? diff(prev.films, films, tracked, new Set(wd.map(f => f.tmdb))) : [];
-  await writeJSON(histPath, {...merge(hist, changes, updated), pending});
-  log(`Novidades: ${changes.length} mudanças de streaming`);
+  // 6. o que entrou e saiu do streaming desde a rodada anterior, em cada país (mudancas.json é o Brasil;
+  // os outros, mudancas-<PAÍS>.json). Um país só começa a contar na rodada seguinte à primeira em que foi guardado.
+  const brHist = await readJSON(path.join(OUT, 'mudancas.json'), null);
+  const {tracked, pending} = acompanhados(new Set((snap?.films || []).map(f => f.tmdb)), brHist?.pending || [], unknown);
+  const current = new Set(wd.map(f => f.tmdb)), contagem = [];
+  const noPais = (list, c) => list.map(f => ({...f, prov: f.pv ? f.pv[c] || {} : c === 'BR' ? f.prov || {} : {}}));
+  for (const c of PAISES) {
+    const histPath = path.join(OUT, c === 'BR' ? 'mudancas.json' : `mudancas-${c}.json`);
+    const hist = c === 'BR' ? brHist : await readJSON(histPath, null);
+    const conhecido = c === 'BR' || prev?.films?.some(f => f.pv);
+    const changes = prev && conhecido ? diff(noPais(prev.films, c), noPais(filmsOut, c), tracked, current) : [];
+    await writeJSON(histPath, {...merge(hist, changes, updated), ...(c === 'BR' ? {pending} : {})});
+    contagem.push(`${c} ${changes.length}`);
+  }
+  log(`Novidades: mudanças de streaming por país: ${contagem.join(', ')}`);
   log(`Pronto em ${Math.round((Date.now() - t0) / 1000)}s`);
 }
 main().catch(e => { console.error('ERRO:', e.message); process.exit(1); });
