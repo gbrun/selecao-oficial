@@ -49,9 +49,6 @@ main{padding:20px max(4vw,16px) 60px}
 .poster{position:relative;aspect-ratio:2/3;border-radius:6px;overflow:hidden;background:var(--panel);box-shadow:0 10px 24px rgba(0,0,0,.45)}
 .poster img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s}
 .poster .ph{position:absolute;inset:0;display:grid;place-items:center;padding:12px;text-align:center;font:500 18px/1.2 "Bodoni Moda",serif;color:var(--mut)}
-.syn{position:absolute;inset:0;background:linear-gradient(180deg,rgba(20,6,10,.55),rgba(20,6,10,.96) 40%);padding:14px;font-size:13.5px;line-height:1.45;overflow:auto;opacity:0;transition:opacity .25s}
-.syn small{display:block;color:var(--gold);margin-top:8px;font-weight:600}
-.card:hover .syn,.card:focus-within .syn{opacity:1}
 .card:hover .poster img{transform:scale(1.04)}
 .aw-flag{position:absolute;top:8px;left:8px;background:rgba(20,6,10,.85);color:var(--gold);border-radius:4px;padding:2px 7px;font-size:12px;font-weight:700;display:flex;gap:4px;align-items:center}
 .yr{font-size:13px;color:var(--mut)}
@@ -121,13 +118,20 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-
 #tdlg{max-width:min(960px,96vw);width:96vw;padding:14px;background:#000}
 #tdlg .frame{aspect-ratio:16/9;width:100%;border:0;display:block;border-radius:8px;background:#000}
 #tdlg .row{margin-top:12px}
+.thint{display:none}
+/* TV: trailer em tela cheia; o foco nunca entra no player (o controle remoto comanda por mensagens) */
+.tv #tdlg{width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0}
+.tv #tdlg .frame{width:100%;height:100%;aspect-ratio:auto;border-radius:0;pointer-events:none}
+.tv #tdlg .row{display:none}
+.tv .thint{display:block;position:absolute;left:0;right:0;bottom:0;margin:0;padding:18px 24px;background:linear-gradient(transparent,rgba(0,0,0,.85));color:#fff;font-size:22px;text-align:center;transition:opacity .4s}
+.tv .thint.dim{opacity:0}
 /* Modo TV: leitura a 3 metros, foco bem visível, sem hover */
 .tv{font-size:20px}.tv .grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:36px 26px}.tv .dgrid{grid-template-columns:repeat(6,minmax(0,1fr))}
 .tv .card h3{font-size:24px}.tv .alt,.tv .aw,.tv .yr,.tv .rat{font-size:17px}.tv .pv,.tv .tbtn{font-size:16px;padding:6px 14px}
 /* Na TV o cartão precisa caber inteiro na tela: textos longos são cortados (a ficha, no OK, mostra tudo). */
 .tv .card h3{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .tv .card .alt,.tv .card .aw li span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tv .filters{position:static}.tv .syn{display:none}.tv .card .tbtn{display:none}.tv .card .pv{pointer-events:none}
+.tv .filters{position:static}.tv .card .tbtn{display:none}.tv .card .pv{pointer-events:none}
 .tv :focus{outline:4px solid var(--gold)!important;outline-offset:3px}
 .tv .card:focus{outline:none!important}.tv .card:focus .poster{outline:4px solid var(--gold);outline-offset:4px}
 .toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--gold);border-radius:12px;padding:16px 26px;font-size:22px;z-index:20;max-width:80vw;text-align:center}
@@ -178,8 +182,9 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-
 
 <dialog id="fdlg" aria-label="Detalhes do filme"><div id="fBody"></div>
   <div class="row"><button class="btn ghost" id="fclose" type="button" data-t="close">Fechar</button></div></dialog>
-<dialog id="tdlg" aria-label="Trailer"><iframe class="frame" id="tfr" title="Trailer" allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
-  <div class="row"><a class="btn ghost" id="tyt" target="_blank" rel="noopener" href="#" data-t="openYT">Abrir no YouTube</a><button class="btn" id="tclose" type="button" data-t="close">Fechar</button></div></dialog>
+<dialog id="tdlg" aria-label="Trailer" tabindex="-1"><iframe class="frame" id="tfr" title="Trailer" allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  <div class="row"><a class="btn ghost" id="tyt" target="_blank" rel="noopener" href="#" data-t="openYT">Abrir no YouTube</a><button class="btn" id="tclose" type="button" data-t="close">Fechar</button></div>
+  <p class="thint" id="thint" data-t="trailerHint">OK pausa · ◀ ▶ 10 s · ▲ abrir no app do YouTube · Voltar fecha</p></dialog>
 <script>window.SO_DATA_BASE = window.SO_DATA_BASE || '';</script>
 <script src="i18n.js"></script>
 <script>
@@ -251,8 +256,7 @@ function cardHTML(v){
     + (aw.length > 3 ? `<li><span>${T('more', aw.length - 3)}</span></li>` : '');
   const prov = provHTML(v);
   const img = v.p ? `<img loading="lazy" alt="" src="https://image.tmdb.org/t/p/w342${v.p}">` : `<div class="ph">${esc(v.ot || v.t)}</div>`;
-  return `<div class="poster">${img}${wins ? `<span class="aw-flag">${LAUREL}${wins}</span>` : ''}
-      <div class="syn">${esc(v.ov || T('noSyn'))}${v.g?.length ? `<small>${esc(v.g.join(' · '))}</small>` : ''}</div></div>
+  return `<div class="poster">${img}${wins ? `<span class="aw-flag">${LAUREL}${wins}</span>` : ''}</div>
     <div class="yr">${v.y || '—'}${v.rt ? ' · ' + v.rt + ' min' : ''} ${certHTML(v)}</div>
     <h3>${esc(v.ot || v.t)}</h3>
     ${showEn ? `<p class="alt">${T('inEnglish')} <em>${esc(en)}</em></p>` : ''}
@@ -306,19 +310,58 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.keyCode === 13) && e.target.classList?.contains('card')){ e.preventDefault(); openCard(e.target, e); } });
 
 /* ---------- trailer ---------- */
-let trFrom = null;
+// O player incorporado do YouTube aceita comandos por postMessage (enablejsapi=1) e conta o tempo e o estado
+// (infoDelivery). Na TV o foco não entra no player: o controle remoto comanda por aqui.
+let trFrom = null, trKey = null;
+const yt = {t: 0, state: -1};
+const ytCmd = (func, args = []) => { try { $('#tfr').contentWindow?.postMessage(JSON.stringify({event: 'command', func, args}), '*'); } catch {} };
+addEventListener('message', e => {
+  let host = ''; try { host = new URL(e.origin).hostname; } catch { return; }
+  if (!/(^|\.)youtube(-nocookie)?\.com$/.test(host)) return;
+  let d; try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch { return; }
+  const i = d?.info; if (!i || typeof i !== 'object') return;
+  if (typeof i.currentTime === 'number') yt.t = i.currentTime;
+  if (typeof i.playerState === 'number') yt.state = i.playerState;
+});
+$('#tfr').addEventListener('load', () => { try { $('#tfr').contentWindow.postMessage(JSON.stringify({event: 'listening', id: 1, channel: 'widget'}), '*'); } catch {} });
+function trHint(){ const h = $('#thint'); h.classList.remove('dim'); clearTimeout(trHint.t); trHint.t = setTimeout(() => h.classList.add('dim'), 5000); }
 function playTrailer(key, from){
-  trFrom = from; const d = $('#tdlg');
-  $('#tfr').src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(key)}?autoplay=1&rel=0&playsinline=1`;
+  trFrom = from; trKey = key; yt.t = 0; yt.state = -1; const d = $('#tdlg');
+  $('#tfr').tabIndex = TV ? -1 : 0;
+  $('#tfr').src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(key)}?autoplay=1&rel=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}${TV ? '&controls=0&fs=0&disablekb=1' : ''}`;
   $('#tyt').href = `https://www.youtube.com/watch?v=${encodeURIComponent(key)}`; $('#tyt').hidden = TV;
-  d.showModal(); $('#tclose').focus();
+  d.showModal();
+  if (TV){ d.focus(); trHint(); } else $('#tclose').focus();
+}
+// Na TV: OK pausa/retoma, ◀ ▶ 10 s, ▲ abre no app do YouTube (para pular anúncios). Devolve true se tratou a tecla.
+function trailerKey(e, dir){
+  if (!TV || !$('#tdlg').open) return false;
+  trHint();
+  if (dir === 'left' || dir === 'right'){ ytCmd('seekTo', [Math.max(0, yt.t + (dir === 'right' ? 10 : -10)), true]); yt.t = Math.max(0, yt.t + (dir === 'right' ? 10 : -10)); return true; }
+  if (dir === 'up'){ openInYouTube(); return true; }
+  if (dir === 'down') return true;
+  if (e.key === 'Enter' || e.keyCode === 13 || e.keyCode === 415 || e.keyCode === 19 || e.keyCode === 10252){ ytCmd(yt.state === 1 ? 'pauseVideo' : 'playVideo'); yt.state = yt.state === 1 ? 2 : 1; return true; }
+  return false;
+}
+async function openInYouTube(){
+  if (!trKey) return;
+  const key = trKey; $('#tdlg').close();
+  toast(T('ytOpening'), 6000);
+  if (!bridge) return;
+  const r = await ask({op: 'youtube', v: key}, 8000);
+  if (r.timeout) toast(T('ytOldShell'), 9000); else if (!r.found) toast(T('notInstalled', 'YouTube'));
 }
 $('#tclose').addEventListener('click', () => $('#tdlg').close());
-$('#tdlg').addEventListener('close', () => { $('#tfr').src = 'about:blank'; trFrom?.focus?.(); });
+// Fechar sempre para o vídeo: comando de parar e troca da página do player (evita o som seguir tocando).
+$('#tdlg').addEventListener('close', () => { ytCmd('stopVideo'); $('#tfr').src = 'about:blank'; trKey = null; trFrom?.focus?.(); });
 $('#tdlg').addEventListener('click', e => { if (e.target === $('#tdlg')) $('#tdlg').close(); });
+// Se o app for para segundo plano com o trailer aberto, fecha (e para o som).
+document.addEventListener('visibilitychange', () => { if (document.hidden && $('#tdlg').open) $('#tdlg').close(); });
+// Se o foco escapar para dentro do player (clique, toque), volta para o diálogo na TV.
+addEventListener('blur', () => { if (TV && $('#tdlg').open) setTimeout(() => $('#tdlg').focus(), 0); });
 
 /* ---------- modo TV (app Tizen na Samsung; ?tv=1 simula no navegador) ---------- */
-const BUILD = 'v11';
+const BUILD = 'v12';
 const TV = !!window.tizen || /[?&]tv=1/.test(location.search);
 if (TV) document.documentElement.classList.add('tv');
 function toast(msg, ms = 6000){
@@ -396,6 +439,7 @@ if (TV){
 if (TV) addEventListener('keydown', e => {
   const map = {37:'left', 38:'up', 39:'right', 40:'down', ArrowLeft:'left', ArrowUp:'up', ArrowRight:'right', ArrowDown:'down'};
   const dir = map[e.key] || map[e.keyCode];
+  if (trailerKey(e, dir)){ e.preventDefault(); e.stopPropagation(); return; }
   if (dir){
     if (document.activeElement?.matches?.(TXT) && !document.activeElement.readOnly && (dir === 'left' || dir === 'right')) return;
     e.preventDefault(); tvMove(dir); return;

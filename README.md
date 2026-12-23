@@ -78,3 +78,5 @@ A mesma página, em modo TV: setas navegam, OK abre, Voltar sai. Clicar num serv
 3. `sdb connect IP_DA_TV`, depois crie o perfil de certificado **SelecaoOficial** (tipo Samsung) pela extensão do VS Code, com a TV conectada e sua conta Samsung.
 4. `./tv/build.sh https://SEU-USUARIO.github.io/selecao-oficial/ SelecaoOficial IP_DA_TV:26101` (se o `tizen` não estiver no PATH: `TIZEN=/caminho/tizen ./tv/build.sh ...`).
 5. Para ver o modo TV no navegador: abra o site com `?tv=1`.
+
+**Trailer na TV**: abre em tela cheia e é comandado pelo controle remoto. **OK** pausa e retoma, **◀ ▶** voltam ou avançam 10 s, **Voltar** fecha e para o vídeo. Os anúncios do player incorporado não podem ser pulados pelo controle; **▲** abre o trailer no app do YouTube da TV, onde dá para pular (experimental: usa o servidor DIAL da própria TV, que pode pedir uma vez para permitir; requer reinstalar o app com `./tv/build.sh`).
