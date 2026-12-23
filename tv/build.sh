@@ -35,7 +35,23 @@ function reply(id, o){ o.so = 'tv-res'; o.id = id; f.contentWindow.postMessage(o
 addEventListener('message', function(e){
   var m = e.data; if (e.origin !== ORIGIN || !m || m.so !== 'tv') return;
   if (m.op === 'exit'){ try { tizen.application.getCurrentApplication().exit(); } catch(x){} return; }
+  if (m.op === 'youtube') return youtube(m);
   if (m.op !== 'launch') return;
+  launchByName(m);
+});
+// Trailer no app do YouTube: o servidor DIAL da própria TV abre o vídeo (v=ID), como faz o "transmitir" do celular.
+// A TV pode pedir uma vez para permitir o acesso. Sem DIAL, só abre o app do YouTube.
+function youtube(m){
+  var done = false, x = new XMLHttpRequest();
+  function fallback(){ if (done) return; done = true; launchByName({id: m.id, re: '^youtube$', url: 'https://www.youtube.com/watch?v=' + m.v}); }
+  try {
+    x.open('POST', 'http://127.0.0.1:8080/ws/apps/YouTube'); x.setRequestHeader('Content-Type', 'text/plain'); x.timeout = 4000;
+    x.onload = function(){ if (x.status >= 200 && x.status < 300){ done = true; reply(m.id, {found: true}); } else fallback(); };
+    x.onerror = x.ontimeout = fallback;
+    x.send('v=' + encodeURIComponent(m.v));
+  } catch(e){ fallback(); }
+}
+function launchByName(m){
   tizen.application.getAppsInfo(function(list){
     var re = new RegExp(m.re, 'i'), app = null;
     // a TV lista também entradas de mentira (aria-dummy, primevideo-dummy) e serviços; prefere a que abre de verdade
@@ -48,7 +64,7 @@ addEventListener('message', function(e){
     try { tizen.application.launchAppControl(new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/view', m.url, null, null, []), app.id, function(){ reply(m.id, {found: true}); }, plain); }
     catch(x){ plain(); }
   }, function(){ reply(m.id, {found: false}); });
-});
+}
 </script>
 HTML
 sed -i.bak "s#__URL__#$URL#g" "$OUT/index.html" && rm "$OUT/index.html.bak"
