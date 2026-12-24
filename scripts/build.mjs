@@ -7,7 +7,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {diff, merge, acompanhados} from './mudancas.mjs';
 import {isAuthorAward, periodOf, topByPeriod} from './diretores.mjs';
-import {premiadas, coletar} from './series.mjs';
+import {premiadas, coletar, origem} from './series.mjs';
+import {capaOriginal} from './capas.mjs';
 import {diaBR, idade, festivaisQuentes, juntarPremios, daVez, idadeDetalhes} from './agenda.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -30,8 +31,10 @@ const HOJE = diaBR(Date.now());
 // Países: a mesma consulta diária de streaming do TMDB já traz todos; aqui só escolhemos quais guardar.
 // Idiomas dos textos (título local, sinopse, gêneros, prêmios, biografias). pt-BR vai dentro de filmes.json;
 // os outros, em data/textos/<idioma>.json. O espanhol tem duas versões: os títulos mudam entre Espanha e América Latina.
-const PAISES = ['BR', 'US', 'ES', 'MX', 'AR'];
-const IDIOMAS = ['pt-BR', 'en-US', 'es-ES', 'es-MX'];
+// Desativado: só Brasil e pt-BR. Para voltar, ponha true aqui e em INTERNACIONAL no public/i18n.js.
+const INTERNACIONAL = false;
+const PAISES = INTERNACIONAL ? ['BR', 'US', 'ES', 'MX', 'AR'] : ['BR'];
+const IDIOMAS = INTERNACIONAL ? ['pt-BR', 'en-US', 'es-ES', 'es-MX'] : ['pt-BR'];
 const OUTROS_IDIOMAS = IDIOMAS.slice(1);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -243,7 +246,7 @@ const certsOf = d => Object.fromEntries(PAISES.map(c => [c, certOf(d, c)]).filte
 // Streaming muda todo dia; o resto (elenco, trailer, sinopse...) quase nunca. Por isso são duas consultas:
 // providers() roda todo dia, details() só quando o filme entra no streaming ou os detalhes passam de DIAS_DETALHES.
 const detCache = new Map();   // id -> detalhes já publicados (filmes.json e extras), com dt = dia da consulta
-let minCache = {};            // id -> [ano, duração]: o mínimo de qualquer filme já visto (data/tmdb.json)
+let minCache = {};            // id -> [ano, duração, capa original, países de origem]: o mínimo de qualquer filme já visto (data/tmdb.json)
 let detalhesBaixados = 0;
 async function providers(id) {
   const d = await tmdb(`/movie/${id}/watch/providers`);
@@ -271,15 +274,21 @@ async function details(id, ok) {
   }));
   const enOv = tx['en-US']?.[1] || '';
   let ov = d.overview || '';
-  if (ok && !ov) ov = enOv;
+  if (ok && !ov) ov = enOv || (await tmdb(`/movie/${id}`, {language: 'en-US'}))?.overview || '';
   // Sinopse vazia: primeiro a outra variante do mesmo idioma (es-MX ↔ es-ES), depois inglês, depois português.
   for (const L of OUTROS_IDIOMAS) if (tx[L] && !tx[L][1]) tx[L][1] = OUTROS_IDIOMAS.filter(o => o !== L && o.slice(0, 2) === L.slice(0, 2)).map(o => tx[o]?.[1]).find(Boolean) || enOv || ov;
   const det = {id, t: d.title, ot: d.original_title, ol: d.original_language,
     y: d.release_date ? +d.release_date.slice(0, 4) : null, rt: d.runtime || null, p: d.poster_path || null,
     ov, g: (d.genres || []).map(g => g.name), imdb: d.imdb_id || null,
-    va: d.vote_average ? +d.vote_average.toFixed(1) : null, vc: d.vote_count || 0, tr: pickTrailer(d), cast: castOf(d), cert: certOf(d), ct: certsOf(d), tx, dt: HOJE};
+    oc: origem(d), va: d.vote_average ? +d.vote_average.toFixed(1) : null, vc: d.vote_count || 0, tr: pickTrailer(d), cast: castOf(d), cert: certOf(d), ct: certsOf(d), tx, dt: HOJE};
   detCache.set(id, det);
   return det;
+}
+// Capa no idioma original. undefined: a consulta falhou, tenta na próxima rodada.
+// Sem language, /images devolve os cartazes de todos os idiomas.
+async function capa(tipo, id, ol) {
+  const d = await tmdb(`/${tipo}/${id}/images`);
+  return d ? capaOriginal(d.posters, ol) : undefined;
 }
 const movies = new Map();
 function movie(id) { if (!movies.has(id)) movies.set(id, fetchMovie(id)); return movies.get(id); }
@@ -290,16 +299,24 @@ async function fetchMovie(id) {
   const pv = await providers(id);
   if (!pv) return pv;
   const ok = Object.keys(pv).length > 0;
-  let det = detCache.get(id);
+  let det = detCache.get(id), [, , po, oc] = minCache[id] || [], revisar = po === undefined;
   const vencido = !det || FORCAR.has('detalhes') || idadeDetalhes(det, HOJE, DIAS_DETALHES) >= DIAS_DETALHES
     || (ok && OUTROS_IDIOMAS.some(L => !det.tx?.[L]));
   if ((ok && vencido) || !minCache[id]) {
     const d = await details(id, ok);
-    if (d) det = d; else if (d === null) return null; else if (ok && !det) return undefined;
+    if (d) { det = d; revisar = true; } else if (d === null) return null; else if (ok && !det) return undefined;
   }
-  if (det) minCache[id] = [det.y, det.rt];
-  const [y = null, rt = null] = minCache[id] || [];
-  return ok ? {...det, id, ok: 1, pv, prov: pv.BR || {}} : {id, ok: 0, y, rt, pv: {}, prov: {}};
+  if (det?.oc) oc = det.oc;
+  // Registros antigos não têm o país, e os fora do streaming não têm o idioma original: os dois vêm do filme.
+  let ol = det?.ol;
+  if (oc === undefined || (revisar && !ol)) {
+    const d = await tmdb(`/movie/${id}`);
+    if (d) { ol ||= d.original_language; oc = origem(d); }
+  }
+  if (revisar && ol) { const nova = await capa('movie', id, ol); if (nova !== undefined) po = nova; }
+  const [y = null, rt = null] = det ? [det.y, det.rt] : minCache[id] || [];
+  if (det || minCache[id]) minCache[id] = po === undefined ? [y, rt] : oc === undefined ? [y, rt, po] : [y, rt, po, oc];
+  return ok ? {...det, id, ok: 1, po, oc, pv, prov: pv.BR || {}} : {id, ok: 0, y, rt, po, oc, pv: {}, prov: {}};
 }
 
 /* ---------------- OMDb (incremental) ---------------- */
@@ -343,7 +360,7 @@ async function loadSeries() {
     if (!novo) return prev?.series || null;
     if (novo !== snap) await writeJSON(snapPath, novo);
     return await coletar({lista: novo.series, anterior: prev?.series, tmdb, pool, log, hoje: HOJE, paises: PAISES, idiomas: OUTROS_IDIOMAS,
-      provedores: d => porPais(d || {}), trailer: pickTrailer, classificacao: certTV});
+      provedores: d => porPais(d || {}), trailer: pickTrailer, classificacao: certTV, capa: (id, ol) => capa('tv', id, ol)});
   } catch (e) {
     if (e.fatal) throw e;
     console.warn(`Séries falharam (${e.message}); mantidos os dados anteriores`);
@@ -497,7 +514,7 @@ async function main() {
       // Fora do streaming, o cartão (apagado) usa os dados da filmografia, sem consultar os detalhes.
       extras[m.id] = rec?.ok
         ? {...rec, en: wf?.en || null, nf: wf?.nf || null, lk: wf?.lk, aw: wf?.aw || [], d: [d.n]}
-        : {id: m.id, ok: 0, t: m.title, ot: m.original_title, y: rec?.y ?? (m.release_date ? +m.release_date.slice(0, 4) : null), rt: rec?.rt ?? null, p: m.poster_path || null, ov: m.overview || '', aw: wf?.aw || [], d: [d.n], pv: {}, prov: {}};
+        : {id: m.id, ok: 0, t: m.title, ot: m.original_title, y: rec?.y ?? (m.release_date ? +m.release_date.slice(0, 4) : null), rt: rec?.rt ?? null, p: m.poster_path || null, po: rec?.po, oc: rec?.oc, ov: m.overview || '', aw: wf?.aw || [], d: [d.n], pv: {}, prov: {}};
     }
   });
   directors = chosen.sort((a, b) => b.wins - a.wins || b.noms - a.noms || a.n.localeCompare(b.n)).map(({t, first, ...d}) => d);
@@ -513,7 +530,7 @@ async function main() {
       const old = prevDirs.extras[id], f = byTmdb.get(id);
       const rec = f ? f.rec : (movies.has(id) ? await movie(id) : undefined);
       if (!rec) { extras[id] = old; continue; }   // não era a vez dele, ou a consulta falhou: fica como estava
-      extras[id] = rec.ok ? {...old, ...rec} : {...old, ok: 0, pv: {}, prov: {}};
+      extras[id] = rec.ok ? {...old, ...rec} : {...old, po: rec.po, oc: rec.oc, ok: 0, pv: {}, prov: {}};
     }
     log(`Diretores: mantidos os ${directors.length} de ${estado.diretores}; streaming revisto em ${hoje.length} de ${ids.length} filmes extras (rodízio de ${RODIZIO_EXTRAS} dias)`);
   }
@@ -531,7 +548,8 @@ async function main() {
   films.forEach(rate); Object.values(extras).forEach(rate); series?.forEach(rate);
 
   // 5. trava de segurança: não sobrescreve um catálogo bom com um quebrado
-  if (prev && films.length < prev.films.length * 0.5) throw new Error(`Só ${films.length} filmes (antes ${prev.films.length}); mantendo os dados anteriores.`);
+  const antes = prev?.films.filter(f => !f.pv || PAISES.some(c => f.pv[c])).length || 0;
+  if (films.length < antes * 0.5) throw new Error(`Só ${films.length} filmes (antes ${antes}); mantendo os dados anteriores.`);
   const updated = new Date().toISOString();
   // Textos dos outros idiomas saem dos registros para data/textos/<idioma>.json; quem não foi consultado hoje
   // (rodízio, falha) fica com o texto da rodada anterior.
@@ -564,7 +582,7 @@ async function main() {
   for (const c of PAISES) {
     const histPath = path.join(OUT, c === 'BR' ? 'mudancas.json' : `mudancas-${c}.json`);
     const hist = c === 'BR' ? brHist : await readJSON(histPath, null);
-    const conhecido = c === 'BR' || prev?.films?.some(f => f.pv);
+    const conhecido = c === 'BR' || prev?.paises?.includes(c);
     const changes = prev && conhecido ? diff(noPais(prev.films, c), noPais(filmsOut, c), tracked, current) : [];
     await writeJSON(histPath, {...merge(hist, changes, updated), ...(c === 'BR' ? {pending} : {})});
     contagem.push(`${c} ${changes.length}`);

@@ -101,6 +101,9 @@ export function temporadas(d, hoje) {
   return n || d.number_of_seasons || null;
 }
 
+// Países de origem (códigos ISO); filmes sem o campo usam os países de produção.
+export const origem = d => d.origin_country?.length ? d.origin_country : (d.production_countries || []).map(c => c.iso_3166_1);
+
 // Um registro da aba a partir da resposta do TMDB. null: não entra (gênero, ou fora do streaming).
 export function registro(d, base, {hoje, paises, idiomas, generos, provedores, trailer, classificacao}) {
   if (FORA_TIPO.has(d.type) || (d.genres || []).some(g => FORA_GENERO.has(g.id))) return null;
@@ -114,7 +117,7 @@ export function registro(d, base, {hoje, paises, idiomas, generos, provedores, t
   const ct = Object.fromEntries(paises.map(c => [c, classificacao(d, c)]).filter(([, v]) => v));
   const ano = v => v ? +v.slice(0, 4) : null;
   return {
-    id: d.id, tv: 1, t: d.name, ot: d.original_name, ol: d.original_language, en: enNome,
+    id: d.id, tv: 1, oc: origem(d), t: d.name, ot: d.original_name, ol: d.original_language, en: enNome,
     date: d.first_air_date || null, y: ano(d.first_air_date), ye: ano(d.last_air_date), se: temporadas(d, hoje),
     st: SITUACAO[d.status] || 'on', fm: d.type === 'Miniseries' ? 'mini' : d.type === 'Documentary' || (d.genres || []).some(g => g.id === 99) ? 'doc' : 'series',
     p: d.poster_path || null, ov: d.overview || enOv, g: (d.genres || []).map(g => g.name), imdb: d.external_ids?.imdb_id || null,
@@ -124,7 +127,7 @@ export function registro(d, base, {hoje, paises, idiomas, generos, provedores, t
   };
 }
 
-export async function coletar({lista, anterior, tmdb, pool, log, ...opts}) {
+export async function coletar({lista, anterior, tmdb, pool, log, capa, ...opts}) {
   const generos = {};
   for (const L of opts.idiomas) generos[L] = Object.fromEntries(((await tmdb('/genre/tv/list', {language: L}))?.genres || []).map(g => [g.id, g.name]));
   const antes = new Map((anterior || []).map(s => [s.id, s])), out = [];
@@ -134,10 +137,15 @@ export async function coletar({lista, anterior, tmdb, pool, log, ...opts}) {
       append_to_response: 'watch/providers,videos,aggregate_credits,content_ratings,external_ids,translations'});
     if (d === undefined) { falhas++; const old = antes.get(base.tmdb); if (old) out.push(old); return; }   // falha não é saída
     const r = d && registro(d, base, {...opts, generos});
-    if (r) out.push(r);
+    if (!r) return;
+    // A capa original quase nunca muda: consultada uma vez só.
+    const old = antes.get(r.id);
+    r.po = old?.po !== undefined ? old.po : await capa(r.id, r.ol);
+    out.push(r);
   });
   if (falhas > lista.length * 0.2) throw new Error('o TMDB falhou em mais de 20% das séries');
-  if (anterior && out.length < anterior.length * 0.5) throw new Error(`só ${out.length} séries (antes ${anterior.length})`);
+  const comparaveis = (anterior || []).filter(s => opts.paises.some(c => s.pv?.[c])).length;
+  if (out.length < comparaveis * 0.5) throw new Error(`só ${out.length} séries (antes ${comparaveis})`);
   log(`Séries: ${out.length} de ${lista.length} disponíveis em algum país`);
   return out.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 }

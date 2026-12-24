@@ -32,7 +32,7 @@ h1 i{font-weight:500;color:var(--gold)}
 .bar{flex:1 1 200px;max-width:360px;height:4px;background:var(--line);border-radius:4px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .4s}
 .filters{position:sticky;top:0;z-index:5;background:rgba(27,11,16,.96);backdrop-filter:blur(6px);padding:12px max(4vw,16px);border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.loc{display:flex;gap:8px;flex-wrap:wrap}.loc select{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-height:44px;font-size:16px}.loc select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.loc{display:flex;gap:8px;flex-wrap:wrap}.loc[hidden]{display:none}.loc select{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-height:44px;font-size:16px}.loc select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .filters input[type=search],.filters select{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-height:44px;font-size:16px}
 .filters input[type=search]{flex:1 1 220px}
 .filters input:focus-visible,.filters select:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
@@ -243,6 +243,7 @@ function localize(f){
   return f;
 }
 document.documentElement.lang = LOCALE;
+$('.loc').hidden = !window.SO_I18N.INTERNACIONAL;
 for (const el of document.querySelectorAll('[data-t]')) el.textContent = T(el.dataset.t);
 for (const el of document.querySelectorAll('[data-tph]')) el.placeholder = T(el.dataset.tph);
 for (const el of document.querySelectorAll('[data-tal]')) el.setAttribute('aria-label', T(el.dataset.tal));
@@ -264,6 +265,11 @@ function ratingHTML(v){
   if (!v.im && !v.rot && v.va && v.vc > 20) h += `<span class="tm" title="${esc(T('tmdbTitle'))}">TMDB ${v.va}</span>`;
   return h;
 }
+const cover = v => v.po || v.p;   // po: cartaz no idioma original, com o título original
+// Nome do país no idioma da página; navegador de TV antigo, sem Intl.DisplayNames, mostra o código.
+let regions; try { regions = new Intl.DisplayNames([LOCALE], {type: 'region'}); } catch {}
+const countryName = c => { try { return regions.of(c); } catch { return c; } };
+const originHTML = (v, tag = s => s) => v.oc?.length ? `<p class="alt">${T('origin')} ${tag(esc(v.oc.slice(0, 3).map(countryName).join(', ')))}</p>` : '';
 const certHTML = v => v.cert ? `<span class="cert" data-c="${esc(v.cert)}" title="${esc(T('certTitle'))}">${esc(v.cert)}</span>` : '';
 const AWARDS = {emmy:'Emmy', globo:FESTS.globo, bafta:'BAFTA', sag:'SAG', critics:"Critics' Choice", peabody:'Peabody'};
 const years = v => !v.y ? '—' : v.st === 'on' ? `${v.y}–` : v.ye && v.ye !== v.y ? `${v.y}–${v.ye}` : `${v.y}`;
@@ -279,12 +285,13 @@ function cardHTML(v){
   const awLi = aw.slice(0,3).map(awardLi).join('')
     + (aw.length > 3 ? `<li><span>${T('more', aw.length - 3)}</span></li>` : '');
   const prov = provHTML(v);
-  const img = v.p ? `<img loading="lazy" alt="" src="https://image.tmdb.org/t/p/w342${v.p}">` : `<div class="ph">${esc(v.ot || v.t)}</div>`;
+  const img = cover(v) ? `<img loading="lazy" alt="" src="https://image.tmdb.org/t/p/w342${cover(v)}">` : `<div class="ph">${esc(v.ot || v.t)}</div>`;
   return `<div class="poster">${img}${wins ? `<span class="aw-flag">${LAUREL}${wins}</span>` : ''}</div>
     <div class="yr">${meta(v).filter(Boolean).join(' · ')} ${certHTML(v)}</div>
     <h3>${esc(v.ot || v.t)}</h3>
     ${showEn ? `<p class="alt">${T('inEnglish')} <em>${esc(en)}</em></p>` : ''}
     ${showBr ? `<p class="alt">${T('inLocal')} <em>${esc(v.t)}</em></p>` : ''}
+    ${originHTML(v)}
     ${v.d?.length ? `<p class="alt">${T(v.tv ? 'createdBy' : 'directed')} ${esc(v.d.join(', '))}</p>` : ''}
     ${v.cast?.length ? `<p class="alt">${T('cast')} ${esc(v.cast.slice(0,3).join(', '))}</p>` : ''}
     <div class="rat">${ratingHTML(v)}</div>
@@ -304,7 +311,7 @@ function fichaHTML(v){
   const titles = [LANG !== 'en' && v.t && v.t !== v.ot ? `${T('inLocal')} <em>${esc(v.t)}</em>` : '', en && en !== v.ot && (LANG === 'en' || en !== v.t) ? `${T('inEnglish')} <em>${esc(en)}</em>` : ''].filter(Boolean);
   const prov = provHTML(v), aw = sortedAwards(v);
   // Ações no topo: na TV elas ficam visíveis enquanto as setas ↑↓ rolam o texto.
-  return `<div class="ficha" data-id="${v.id}">${v.p ? `<img alt="" src="https://image.tmdb.org/t/p/w342${v.p}">` : '<span></span>'}<div>
+  return `<div class="ficha" data-id="${v.id}">${cover(v) ? `<img alt="" src="https://image.tmdb.org/t/p/w342${cover(v)}">` : '<span></span>'}<div>
     <h2>${esc(v.ot || v.t)}</h2>
     ${titles.map(t => `<p class="alt">${t}</p>`).join('')}
     <div class="yr">${[...meta(v), v.tv ? T({on:'stOn', ended:'stEnded', canceled:'stCanceled'}[v.st]) : '', esc((v.g || []).join(', '))].filter(Boolean).join(' · ')} ${certHTML(v)}</div>
@@ -312,6 +319,7 @@ function fichaHTML(v){
     ${prov ? '' : `<p class="alt">${T('notOn', NO_PAIS)}</p>`}
     <div class="rat">${ratingHTML(v)}</div>
     <p class="syntext">${esc(v.ov || T('noSyn'))}</p>
+    ${originHTML(v, s => `<em>${s}</em>`)}
     ${v.d?.length ? `<p class="alt">${T(v.tv ? 'createdBy' : 'directed')} <em>${esc(v.d.join(', '))}</em></p>` : ''}
     ${v.cast?.length ? `<p class="alt">${T('cast')} <em>${esc(v.cast.join(', '))}</em></p>` : ''}
     ${aw.length ? `<ul class="aw">${aw.map(awardLi).join('')}</ul>` : ''}</div></div>`;
@@ -385,7 +393,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && $('
 addEventListener('blur', () => { if (TV && $('#tdlg').open) setTimeout(() => $('#tdlg').focus(), 0); });
 
 /* ---------- modo TV (app Tizen na Samsung; ?tv=1 simula no navegador) ---------- */
-const BUILD = 'v14';
+const BUILD = 'v17';
 const TV = !!window.tizen || /[?&]tv=1/.test(location.search);
 if (TV) document.documentElement.classList.add('tv');
 function toast(msg, ms = 6000){

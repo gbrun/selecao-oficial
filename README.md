@@ -1,6 +1,6 @@
 # Seleção Oficial
 
-Filmes premiados e indicados em Cannes, Veneza, Berlim, Oscar, Globo de Ouro, Sundance e Toronto que estão disponíveis na Netflix, Prime Video, Disney+, HBO Max, Apple TV e Google TV no **Brasil, Estados Unidos, Espanha, México e Argentina**, em português, inglês ou espanhol.
+Filmes premiados e indicados em Cannes, Veneza, Berlim, Oscar, Globo de Ouro, Sundance e Toronto que estão disponíveis na Netflix, Prime Video, Disney+, HBO Max, Apple TV e Google TV no **Brasil** (outros países e idiomas estão [desativados](#países-e-idiomas)).
 
 Um robô roda todo dia às **05:47 (Brasília)** no GitHub Actions. Ele consulta Wikidata, TMDB e OMDb com as suas chaves, que ficam guardadas em Secrets, e publica uma página estática no GitHub Pages. O site é público, mas as chaves não aparecem em lugar nenhum.
 
@@ -28,7 +28,7 @@ O robô roda todo dia, mas só refaz o que pode ter mudado:
 | O quê | Fonte | Com que frequência |
 |---|---|---|
 | Streaming no Brasil dos filmes premiados (o que alimenta **Novidades**) | TMDB | Todo dia, todos os filmes (consulta leve, só a disponibilidade). |
-| Capa, sinopse, elenco, trailer, classificação | TMDB | Quando o filme entra no streaming, e depois a cada 30 dias. |
+| Capa (no idioma original, com o título original), sinopse, elenco, trailer, classificação, país de origem | TMDB | Quando o filme entra no streaming, e depois a cada 30 dias. |
 | Prêmios e indicações, título em inglês, diretores, IDs nos serviços | Wikidata | **Nas janelas dos festivais** (`data/calendario.json`): todo dia, aquele festival de novo. **Reconstrução completa** a cada 30 dias. Os prêmios vêm do [QLever](https://qlever.dev), espelho rápido do Wikidata (segundos por festival, com alguns dias de atraso); se ele falhar, do Wikidata direto, prêmio a prêmio. Fora disso, nenhuma consulta. Se falhar, usa a cópia anterior (`data/wikidata.json`). |
 | Filmografia dos 60 diretores de destaque em cada período de 20 anos e dos em ascensão (primeiro longa a partir de 2015). Contam só prêmios de direção e de filme | TMDB | A cada 7 dias, ou no dia em que entram prêmios novos. Nos outros dias, o streaming dos filmes da filmografia é revisto em rodízio: um terço por dia. |
 | Aba **Séries**: só premiadas (Emmy, Globo de Ouro, BAFTA, SAG, Critics' Choice e Peabody), da estreia mais recente para a mais antiga, com o total de temporadas. Ficam fora noticiário, talk show, reality e os prêmios de ator ou atriz convidados, técnicos, de música, voz, narração e apresentação | Wikidata e TMDB | Prêmios a cada 7 dias (`data/series.json`); streaming e temporadas todo dia. |
@@ -43,6 +43,8 @@ Os registros de quando cada parte foi refeita ficam em `data/estado.json`; ano e
 Travas de segurança: se a coleta trouxer menos da metade dos filmes do dia anterior, o robô para e mantém o site como estava.
 
 ## Países e idiomas
+
+**Desativado por enquanto:** o site e o robô usam só Brasil e pt-BR. Para reativar, mude `INTERNACIONAL` para `true` em `public/i18n.js` e em `scripts/build.mjs`. O que segue descreve o modo ativado. Os arquivos antigos em `public/data/textos/` e `mudancas-<PAÍS>.json` ficam parados, sem uso.
 
 - **Países:** Brasil, Estados Unidos, Espanha, México e Argentina. A consulta diária de streaming do TMDB já traz todos os países; o robô guarda esses cinco (`PAISES` em `scripts/build.mjs`).
 - **Idiomas:** português, inglês e espanhol. Os textos em português ficam em `filmes.json`; os outros, em `public/data/textos/<idioma>.json` (título local, sinopse, gêneros, nomes dos prêmios e biografias dos diretores). O espanhol tem duas versões (`es-ES` e `es-MX`), porque os títulos mudam entre a Espanha e a América Latina; a Argentina usa a latino-americana.

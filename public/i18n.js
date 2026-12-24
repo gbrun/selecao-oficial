@@ -1,6 +1,9 @@
 // Textos da interface em português, inglês e espanhol, e a detecção de país e idioma.
 // Carregado antes do script principal da página; expõe window.SO_I18N.
 (function(){
+  // Seleção de país e idioma desativada: o site fica em Brasil e pt-BR. Para voltar, ponha true aqui
+  // e em INTERNACIONAL no scripts/build.mjs.
+  const INTERNACIONAL = false;
   const PAISES = ['BR', 'US', 'ES', 'MX', 'AR'], LANGS = ['pt', 'en', 'es'];
   const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const T = {
@@ -9,6 +12,7 @@
       allStatus: 'Qualquer situação', stOn: 'Em andamento', stEnded: 'Encerrada', stCanceled: 'Cancelada', allSeasons: 'Qualquer nº de temporadas', se1: '1 temporada', se23: '2 ou 3 temporadas', se46: '4 a 6 temporadas', se7: '7 ou mais temporadas',
       seasons: n => pl(n, 'temporada', 'temporadas'), seriesCount: n => pl(n, 'série premiada', 'séries premiadas'), noSeries: 'Nenhuma série com esses filtros.', seriesNotYet: 'A lista de séries ainda não foi gerada.', createdBy: 'Criação:',
       onlyBest: 'Só com prêmio de melhor série',
+      origin: 'País de origem:',
       langName: 'Português', country: 'País', language: 'Idioma',
       countries: {BR: ['Brasil', 'no Brasil'], US: ['Estados Unidos', 'nos EUA'], ES: ['Espanha', 'na Espanha'], MX: ['México', 'no México'], AR: ['Argentina', 'na Argentina']},
       fests: {cannes: 'Cannes', veneza: 'Veneza', berlim: 'Berlim', oscar: 'Oscar', globo: 'Globo de Ouro', sundance: 'Sundance', toronto: 'Toronto'},
@@ -45,6 +49,7 @@
       allStatus: 'Any status', stOn: 'Ongoing', stEnded: 'Ended', stCanceled: 'Canceled', allSeasons: 'Any number of seasons', se1: '1 season', se23: '2 or 3 seasons', se46: '4 to 6 seasons', se7: '7 or more seasons',
       seasons: n => pl(n, 'season', 'seasons'), seriesCount: n => pl(n, 'award-winning series', 'award-winning series'), noSeries: 'No series match these filters.', seriesNotYet: "The series list hasn't been generated yet.", createdBy: 'Created by:',
       onlyBest: 'Best series winners only',
+      origin: 'Country of origin:',
       langName: 'English', country: 'Country', language: 'Language',
       countries: {BR: ['Brazil', 'in Brazil'], US: ['United States', 'in the US'], ES: ['Spain', 'in Spain'], MX: ['Mexico', 'in Mexico'], AR: ['Argentina', 'in Argentina']},
       fests: {cannes: 'Cannes', veneza: 'Venice', berlim: 'Berlin', oscar: 'Oscars', globo: 'Golden Globes', sundance: 'Sundance', toronto: 'Toronto'},
@@ -81,6 +86,7 @@
       allStatus: 'Cualquier estado', stOn: 'En emisión', stEnded: 'Finalizada', stCanceled: 'Cancelada', allSeasons: 'Cualquier nº de temporadas', se1: '1 temporada', se23: '2 o 3 temporadas', se46: '4 a 6 temporadas', se7: '7 o más temporadas',
       seasons: n => pl(n, 'temporada', 'temporadas'), seriesCount: n => pl(n, 'serie premiada', 'series premiadas'), noSeries: 'Ninguna serie con estos filtros.', seriesNotYet: 'La lista de series aún no se generó.', createdBy: 'Creación:',
       onlyBest: 'Solo con premio a mejor serie',
+      origin: 'País de origen:',
       langName: 'Español', country: 'País', language: 'Idioma',
       countries: {BR: ['Brasil', 'en Brasil'], US: ['Estados Unidos', 'en EE. UU.'], ES: ['España', 'en España'], MX: ['México', 'en México'], AR: ['Argentina', 'en Argentina']},
       fests: {cannes: 'Cannes', veneza: 'Venecia', berlim: 'Berlín', oscar: 'Óscar', globo: 'Globos de Oro', sundance: 'Sundance', toronto: 'Toronto'},
@@ -126,11 +132,13 @@
   const params = new URLSearchParams(location.search);   // hl e gl: idioma e região da TV, passados pelo app da TV
   const prefs = [params.get('hl'), ...(navigator.languages || [navigator.language])].filter(Boolean).map(l => l.replace('_', '-'));
   function detectLang(){
+    if (!INTERNACIONAL) return 'pt';
     const o = store.get('so.lang'); if (LANGS.includes(o)) return o;
     for (const l of prefs){ const b = l.slice(0, 2).toLowerCase(); if (LANGS.includes(b)) return b; }
     return 'en';
   }
   function detectCountry(lang){
+    if (!INTERNACIONAL) return 'BR';
     const o = store.get('so.pais'); if (PAISES.includes(o)) return o;
     const g = (params.get('gl') || '').toUpperCase(); if (PAISES.includes(g)) return g;
     let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch {}
@@ -142,5 +150,5 @@
   // Variante dos textos: o espanhol da Espanha tem títulos diferentes dos da América Latina.
   const locale = {pt: 'pt-BR', en: 'en-US', es: pais === 'ES' ? 'es-ES' : 'es-MX'}[lang];
   const t = (k, ...a) => { const v = T[lang][k] ?? T.pt[k]; return typeof v === 'function' ? v(...a) : v; };
-  window.SO_I18N = {PAISES, LANGS, T, lang, pais, locale, t, store, tzCountry: tz => (TZ.find(([, re]) => re.test(tz)) || [])[0] || null};
+  window.SO_I18N = {INTERNACIONAL, PAISES, LANGS, T, lang, pais, locale, t, store, tzCountry: tz => (TZ.find(([, re]) => re.test(tz)) || [])[0] || null};
 })();
