@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Seleção Oficial — robô diário.
 // Coleta prêmios (Wikidata), disponibilidade no Brasil (TMDB) e notas (OMDb)
-// e grava public/data/filmes.json e public/data/diretores.json.
+// e grava public/data/filmes.json, diretores.json e series.json.
 // Uso: TMDB_KEY=... OMDB_KEY=... node scripts/build.mjs
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {diff, merge, acompanhados} from './mudancas.mjs';
 import {isAuthorAward, periodOf, topByPeriod} from './diretores.mjs';
+import {premiadas, coletar} from './series.mjs';
 import {diaBR, idade, festivaisQuentes, juntarPremios, daVez, idadeDetalhes} from './agenda.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -75,7 +76,7 @@ const WDQS = 'https://query.wikidata.org/sparql';
 // Espelho do Wikidata da Universidade de Freiburg: muito mais rápido que o WDQS, com alguns dias de atraso,
 // o que não importa aqui (as janelas dos festivais duram semanas). Usado para os prêmios.
 const QLEVER = 'https://qlever.dev/api/wikidata';
-const PREFIXES = `PREFIX wd: <http://www.wikidata.org/entity/> PREFIX wdt: <http://www.wikidata.org/prop/direct/> PREFIX p: <http://www.wikidata.org/prop/> PREFIX ps: <http://www.wikidata.org/prop/statement/> PREFIX pq: <http://www.wikidata.org/prop/qualifier/>\n`;
+const PREFIXES = `PREFIX wd: <http://www.wikidata.org/entity/> PREFIX wdt: <http://www.wikidata.org/prop/direct/> PREFIX p: <http://www.wikidata.org/prop/> PREFIX ps: <http://www.wikidata.org/prop/statement/> PREFIX pq: <http://www.wikidata.org/prop/qualifier/> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n`;
 async function sparql(query, url = WDQS) {
   if (url === QLEVER) query = PREFIXES + query;
   const host = new URL(url).host;
@@ -246,7 +247,9 @@ let minCache = {};            // id -> [ano, duração]: o mínimo de qualquer f
 let detalhesBaixados = 0;
 async function providers(id) {
   const d = await tmdb(`/movie/${id}/watch/providers`);
-  if (!d) return d;
+  return d && porPais(d);
+}
+function porPais(d) {
   const pv = {};
   for (const c of PAISES) {
     const r = d.results?.[c], prov = {};
@@ -322,6 +325,30 @@ async function refreshRatings(cache, ids) {
     done++;
   });
   log(`OMDb: ${done} notas atualizadas, ${missing.length - Math.min(missing.length, done)} ainda sem nota`);
+}
+
+/* ---------------- séries ---------------- */
+// Classificação das séries: no TMDB vem em content_ratings, não em release_dates.
+function certTV(d, c) {
+  const v = (d.content_ratings?.results || []).find(r => r.iso_3166_1 === c)?.rating?.trim();
+  return v ? (c === 'BR' ? rating(v) : v) : null;
+}
+// Uma falha aqui não derruba os filmes: a aba fica com os dados anteriores.
+async function loadSeries() {
+  const snapPath = path.join(CACHE, 'series.json');
+  const prev = await readJSON(path.join(OUT, 'series.json'), null);
+  try {
+    const snap = await readJSON(snapPath, null);
+    const novo = await premiadas({snap, agora: Date.now(), forcar: FORCAR.has('series') || FORCAR.has('premios'), sparql, QLEVER, log});
+    if (!novo) return prev?.series || null;
+    if (novo !== snap) await writeJSON(snapPath, novo);
+    return await coletar({lista: novo.series, anterior: prev?.series, tmdb, pool, log, hoje: HOJE, paises: PAISES, idiomas: OUTROS_IDIOMAS,
+      provedores: d => porPais(d || {}), trailer: pickTrailer, classificacao: certTV});
+  } catch (e) {
+    if (e.fatal) throw e;
+    console.warn(`Séries falharam (${e.message}); mantidos os dados anteriores`);
+    return prev?.series || null;
+  }
 }
 
 /* ---------------- principal ---------------- */
@@ -491,15 +518,17 @@ async function main() {
     log(`Diretores: mantidos os ${directors.length} de ${estado.diretores}; streaming revisto em ${hoje.length} de ${ids.length} filmes extras (rodízio de ${RODIZIO_EXTRAS} dias)`);
   }
 
+  const series = await loadSeries();
+
   // 4. notas IMDb / Rotten Tomatoes, aos poucos, dentro da cota diária
   const omdbPath = path.join(CACHE, 'omdb.json');
   const omdb = await readJSON(omdbPath, {});
   const order = [...films].sort((a, b) => (b.y || 0) - (a.y || 0)).map(f => f.imdb)
-    .concat(Object.values(extras).filter(f => f.ok).map(f => f.imdb)).filter(Boolean);
+    .concat((series || []).map(f => f.imdb), Object.values(extras).filter(f => f.ok).map(f => f.imdb)).filter(Boolean);
   await refreshRatings(omdb, [...new Set(order)]);
   await writeJSON(omdbPath, omdb);
   const rate = f => { const o = f.imdb && omdb[f.imdb]; if (o) { f.im = o.i; f.rot = o.r; } return f; };
-  films.forEach(rate); Object.values(extras).forEach(rate);
+  films.forEach(rate); Object.values(extras).forEach(rate); series?.forEach(rate);
 
   // 5. trava de segurança: não sobrescreve um catálogo bom com um quebrado
   if (prev && films.length < prev.films.length * 0.5) throw new Error(`Só ${films.length} filmes (antes ${prev.films.length}); mantendo os dados anteriores.`);
@@ -520,6 +549,8 @@ async function main() {
   await writeJSON(path.join(OUT, 'filmes.json'), {updated, paises: PAISES, films: filmsOut});
   await writeJSON(path.join(OUT, 'diretores.json'), {updated, directors: directorsOut, extras: extrasOut});
   for (const L of OUTROS_IDIOMAS) await writeJSON(path.join(OUT, 'textos', L + '.json'), textos[L]);
+
+  if (series) await writeJSON(path.join(OUT, 'series.json'), {updated, series});
 
   await writeJSON(minPath, minCache);
   await writeJSON(estadoPath, estado);
