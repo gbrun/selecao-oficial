@@ -8,6 +8,7 @@ import path from 'node:path';
 import {diff, merge, acompanhados} from './mudancas.mjs';
 import {isAuthorAward, periodOf, topByPeriod} from './diretores.mjs';
 import {diaBR, idade, festivaisQuentes, juntarPremios, daVez, idadeDetalhes} from './agenda.mjs';
+import {atualizarSeries} from './series.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const OUT = path.join(ROOT, 'public/data');
@@ -244,14 +245,19 @@ const certsOf = d => Object.fromEntries(PAISES.map(c => [c, certOf(d, c)]).filte
 const detCache = new Map();   // id -> detalhes já publicados (filmes.json e extras), com dt = dia da consulta
 let minCache = {};            // id -> [ano, duração]: o mínimo de qualquer filme já visto (data/tmdb.json)
 let detalhesBaixados = 0;
+// Serviços de um país na resposta de watch/providers: {netflix: 'sub', apple: 'rent'}.
+function provOf(r) {
+  const prov = {};
+  if (r) for (const [list, kind] of [['flatrate', 'sub'], ['ads', 'sub'], ['free', 'sub'], ['rent', 'rent'], ['buy', 'rent']])
+    for (const p of r[list] || []) { const s = svcOf(p); if (s) prov[s] = (kind === 'sub' || prov[s] === 'sub') ? 'sub' : 'rent'; }
+  return prov;
+}
 async function providers(id) {
   const d = await tmdb(`/movie/${id}/watch/providers`);
   if (!d) return d;
   const pv = {};
   for (const c of PAISES) {
-    const r = d.results?.[c], prov = {};
-    if (r) for (const [list, kind] of [['flatrate', 'sub'], ['ads', 'sub'], ['free', 'sub'], ['rent', 'rent'], ['buy', 'rent']])
-      for (const p of r[list] || []) { const s = svcOf(p); if (s) prov[s] = (kind === 'sub' || prov[s] === 'sub') ? 'sub' : 'rent'; }
+    const prov = provOf(d.results?.[c]);
     if (Object.keys(prov).length) pv[c] = prov;
   }
   return pv;   // {BR: {netflix: 'sub'}, US: {...}}: só os países onde o filme está em algum dos serviços
@@ -324,6 +330,25 @@ async function refreshRatings(cache, ids) {
   log(`OMDb: ${done} notas atualizadas, ${missing.length - Math.min(missing.length, done)} ainda sem nota`);
 }
 
+/* ---------------- séries ---------------- */
+// Uma falha nas séries não pode derrubar o catálogo de filmes: fica a versão anterior.
+async function series(calendario) {
+  try {
+    return await atualizarSeries({sparql, QLEVER, WDQS, tmdb, pool, provOf, pickTrailer, readJSON, writeJSON, log, calendario, hoje: HOJE, forcar: FORCAR,
+      PAISES, IDIOMAS, DIAS_DETALHES, snapPath: path.join(CACHE, 'series.json'), outPath: path.join(OUT, 'series.json')});
+  } catch (e) { fatal = null; console.warn('Séries falharam:', e.message); return null; }
+}
+// Só as séries (SOMENTE=series), sem refazer os filmes: usado para a primeira carga e para testar.
+async function somenteSeries() {
+  const s = await series(await readJSON(path.join(CACHE, 'calendario.json'), {janelas: []}));
+  if (!s?.series.length) throw new Error('Nenhuma série');
+  const omdbPath = path.join(CACHE, 'omdb.json'), omdb = await readJSON(omdbPath, {});
+  await refreshRatings(omdb, [...new Set(s.series.map(f => f.imdb).filter(Boolean))]);
+  await writeJSON(omdbPath, omdb);
+  for (const f of s.series) { const o = f.imdb && omdb[f.imdb]; if (o) { f.im = o.i; f.rot = o.r; } }
+  await writeJSON(path.join(OUT, 'series.json'), s);
+}
+
 /* ---------------- principal ---------------- */
 async function main() {
   const t0 = Date.now();
@@ -346,7 +371,7 @@ async function main() {
   }
   if (!wd && snap) {
     wd = snap.films; awardsAll = snap.awards ??= {};
-    const quentes = completa ? [] : festivaisQuentes(cal.janelas, HOJE);
+    const quentes = completa ? [] : festivaisQuentes(cal.janelas, HOJE).filter(k => FESTS[k]);   // o Emmy é só das séries
     if (!completa) log(`Wikidata: cópia de ${diaBR(snap.ts)}; ${quentes.length ? 'janela aberta: ' + quentes.join(', ') : 'nenhum festival em janela, sem consultas'}`);
     let sujo = quentes.length > 0;
     for (const key of quentes) {
@@ -491,15 +516,18 @@ async function main() {
     log(`Diretores: mantidos os ${directors.length} de ${estado.diretores}; streaming revisto em ${hoje.length} de ${ids.length} filmes extras (rodízio de ${RODIZIO_EXTRAS} dias)`);
   }
 
+  const tv = await series(cal);
+
   // 4. notas IMDb / Rotten Tomatoes, aos poucos, dentro da cota diária
   const omdbPath = path.join(CACHE, 'omdb.json');
   const omdb = await readJSON(omdbPath, {});
-  const order = [...films].sort((a, b) => (b.y || 0) - (a.y || 0)).map(f => f.imdb)
+  // As séries são poucas: vão na frente para não esperar a fila dos filmes.
+  const order = (tv?.series || []).map(f => f.imdb).concat([...films].sort((a, b) => (b.y || 0) - (a.y || 0)).map(f => f.imdb))
     .concat(Object.values(extras).filter(f => f.ok).map(f => f.imdb)).filter(Boolean);
   await refreshRatings(omdb, [...new Set(order)]);
   await writeJSON(omdbPath, omdb);
   const rate = f => { const o = f.imdb && omdb[f.imdb]; if (o) { f.im = o.i; f.rot = o.r; } return f; };
-  films.forEach(rate); Object.values(extras).forEach(rate);
+  films.forEach(rate); Object.values(extras).forEach(rate); tv?.series.forEach(rate);
 
   // 5. trava de segurança: não sobrescreve um catálogo bom com um quebrado
   if (prev && films.length < prev.films.length * 0.5) throw new Error(`Só ${films.length} filmes (antes ${prev.films.length}); mantendo os dados anteriores.`);
@@ -521,6 +549,7 @@ async function main() {
   await writeJSON(path.join(OUT, 'diretores.json'), {updated, directors: directorsOut, extras: extrasOut});
   for (const L of OUTROS_IDIOMAS) await writeJSON(path.join(OUT, 'textos', L + '.json'), textos[L]);
 
+  if (tv) await writeJSON(path.join(OUT, 'series.json'), tv);
   await writeJSON(minPath, minCache);
   await writeJSON(estadoPath, estado);
 
@@ -541,4 +570,4 @@ async function main() {
   log(`Novidades: mudanças de streaming por país: ${contagem.join(', ')}`);
   log(`Pronto em ${Math.round((Date.now() - t0) / 1000)}s`);
 }
-main().catch(e => { console.error('ERRO:', e.message); process.exit(1); });
+(process.env.SOMENTE === 'series' ? somenteSeries() : main()).catch(e => { console.error('ERRO:', e.message); process.exit(1); });

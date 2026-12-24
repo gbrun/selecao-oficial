@@ -148,7 +148,7 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-
     </div>
     <div class="loc"><select id="selPais" data-tal="country"></select><select id="selLang" data-tal="language"></select></div>
   </div>
-  <nav class="tabs"><a href="#filmes" id="tabF" data-t="tabFilms">Filmes</a><a href="#diretores" id="tabD" data-t="tabDirs">Diretores</a><a href="#novidades" id="tabN" data-t="tabNews">Novidades</a></nav>
+  <nav class="tabs"><a href="#filmes" id="tabF" data-t="tabFilms">Filmes</a><a href="#series" id="tabS" data-t="tabSeries">Séries</a><a href="#diretores" id="tabD" data-t="tabDirs">Diretores</a><a href="#novidades" id="tabN" data-t="tabNews">Novidades</a></nav>
 </header>
 <div class="status" id="status"><span id="stTxt" data-t="loading">Carregando catálogo…</span></div>
 
@@ -170,6 +170,22 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-
   <main><div class="grid" id="grid"></div><div class="more" id="more"></div><div class="empty" id="emptyF" hidden data-t="noFilms">Nenhum filme com esses filtros.</div></main>
 </section>
 
+<section id="viewS" hidden>
+  <div class="filters">
+    <select id="sGen" data-tal="genre"><option value="" data-t="allGenres">Todos os gêneros</option></select>
+    <select id="sDec" data-tal="decade"><option value="" data-t="allDecades">Todas as décadas</option></select>
+    <select id="sAw" data-tal="award"><option value="" data-t="allAwards">Emmy e Globo de Ouro</option></select>
+    <select id="sSort" data-tal="sort">
+      <option value="award" data-t="sLastAward">Premiadas há menos tempo</option><option value="new" data-t="sNew">Mais recentes</option><option value="old" data-t="sOld">Mais antigos</option>
+      <option value="imdb" data-t="sImdb">Nota IMDb</option><option value="rt">Rotten Tomatoes</option>
+      <option value="wins" data-t="sWins">Mais prêmios</option>
+    </select>
+    <label class="chk"><input type="checkbox" id="sRent" checked> <span data-t="inclRent">Incluir aluguel/compra</span></label>
+    <div class="svcs" id="sSvcs"></div>
+    <span class="count" id="sCount"></span>
+  </div>
+  <main><div class="grid" id="sGrid"></div><div class="more" id="sMore"></div><div class="empty" id="emptyS" hidden></div></main>
+</section>
 <section id="viewD" hidden>
   <div class="filters"><input type="search" id="dQ" placeholder="Buscar diretor" data-tph="searchDir" data-tal="searchDir"><select id="dPer" data-tal="era"><option value="" data-t="allEras">Todas as épocas</option><option value="2010" data-t="since2010">2010 até hoje</option><option value="1990">1990–2009</option><option value="1970">1970–1989</option><option value="1950">1950–1969</option><option value="0" data-t="before1950">Antes de 1950</option></select><select id="dSort" data-tal="sortDirs"><option value="wins" data-t="sWins">Mais prêmios</option><option value="rising" data-t="sRising">Em ascensão</option><option value="recent" data-t="sRecent">Prêmios recentes</option><option value="avail" data-t="sAvail">Mais filmes nos seus serviços</option><option value="name" data-t="sName">Nome (A–Z)</option></select><label class="chk"><input type="checkbox" id="dOff"> <span data-t="showOff">Mostrar filmes fora dos serviços</span></label><span class="count" id="dCount"></span></div>
   <main id="dMain"></main>
@@ -199,9 +215,9 @@ const q = t => encodeURIComponent(t);
 const SVC = {
   netflix:{n:'Netflix', c:'#e50914', url:(v,t)=> v.nf ? `https://www.netflix.com/title/${v.nf}` : `https://www.netflix.com/search?q=${q(t)}`},
   prime:  {n:'Prime Video', c:'#1a98ff', url:(v,t)=> v.lk?.prime ? `https://www.primevideo.com/detail/${v.lk.prime}` : `https://www.primevideo.com/search/ref=atv_nb_sr?phrase=${q(t)}`},
-  disney: {n:'Disney+', c:'#1f4fd8', url:(v,t)=> v.lk?.disney ? `https://www.disneyplus.com/${DISNEY_PATH}/movies/wd/${v.lk.disney}` : `https://www.disneyplus.com/${DISNEY_PATH}/search?q=${q(t)}`},
+  disney: {n:'Disney+', c:'#1f4fd8', url:(v,t)=> v.lk?.disney ? `https://www.disneyplus.com/${DISNEY_PATH}/${v.tv ? 'series' : 'movies'}/wd/${v.lk.disney}` : `https://www.disneyplus.com/${DISNEY_PATH}/search?q=${q(t)}`},
   hbo:    {n:'HBO Max', c:'#7b3cff', url:(v,t)=> v.lk?.hbo ? `https://play.hbomax.com/${v.lk.hbo}` : `https://play.hbomax.com/search?q=${q(t)}`},
-  apple:  {n:'Apple TV', c:'#8e8e93', url:(v,t)=> v.lk?.apple ? `https://tv.apple.com/${APPLE_CC}/movie/${v.lk.apple}` : `https://tv.apple.com/${APPLE_CC}/search?term=${q(t)}`},
+  apple:  {n:'Apple TV', c:'#8e8e93', url:(v,t)=> v.lk?.apple ? `https://tv.apple.com/${APPLE_CC}/${v.tv ? 'show' : 'movie'}/${v.lk.apple}` : `https://tv.apple.com/${APPLE_CC}/search?term=${q(t)}`},
   google: {n:'Google TV', c:'#2f9e55', url:(v,t)=>`https://play.google.com/store/search?q=${q(t)}&c=movies&gl=${PAIS}&hl=${LOCALE}`}
 };
 const LAUREL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 14c-3.3 0-5.5-2.6-5.8-6.2l1 .2C3.6 11 5.5 13 8 13s4.4-2 4.8-5l1-.2C13.5 11.4 11.3 14 8 14zM3 6.5C2.2 5.6 2 4.4 2.4 3.4c1 .4 1.6 1.4 1.6 2.6zm10 0c-.9-.5-1.1-1.5-1-2.5 1 .1 1.6.9 1.6 1.9zM4.3 9.3C3.2 9 2.5 8 2.4 6.9c1.1.1 1.9.9 2.1 2zm7.4 0c.2-1.1 1-1.9 2.1-2-.1 1.1-.8 2.1-2.1 2z"/></svg>';
@@ -257,11 +273,12 @@ function cardHTML(v){
   const prov = provHTML(v);
   const img = v.p ? `<img loading="lazy" alt="" src="https://image.tmdb.org/t/p/w342${v.p}">` : `<div class="ph">${esc(v.ot || v.t)}</div>`;
   return `<div class="poster">${img}${wins ? `<span class="aw-flag">${LAUREL}${wins}</span>` : ''}</div>
-    <div class="yr">${v.y || '—'}${v.rt ? ' · ' + v.rt + ' min' : ''} ${certHTML(v)}</div>
+    <div class="yr">${v.y || '—'}${v.rt ? ' · ' + v.rt + ' min' : ''}${v.ns ? ' · ' + T('seasons', v.ns) : ''} ${certHTML(v)}</div>
     <h3>${esc(v.ot || v.t)}</h3>
     ${showEn ? `<p class="alt">${T('inEnglish')} <em>${esc(en)}</em></p>` : ''}
     ${showBr ? `<p class="alt">${T('inLocal')} <em>${esc(v.t)}</em></p>` : ''}
     ${v.d?.length ? `<p class="alt">${T('directed')} ${esc(v.d.join(', '))}</p>` : ''}
+    ${v.cr?.length ? `<p class="alt">${T('creators')} ${esc(v.cr.join(', '))}</p>` : ''}
     ${v.cast?.length ? `<p class="alt">${T('cast')} ${esc(v.cast.slice(0,3).join(', '))}</p>` : ''}
     <div class="rat">${ratingHTML(v)}</div>
     ${awLi ? `<ul class="aw">${awLi}</ul>` : ''}
@@ -283,11 +300,12 @@ function fichaHTML(v){
   return `<div class="ficha" data-id="${v.id}">${v.p ? `<img alt="" src="https://image.tmdb.org/t/p/w342${v.p}">` : '<span></span>'}<div>
     <h2>${esc(v.ot || v.t)}</h2>
     ${titles.map(t => `<p class="alt">${t}</p>`).join('')}
-    <div class="yr">${[v.y || '—', v.rt ? v.rt + ' min' : '', esc((v.g || []).join(', '))].filter(Boolean).join(' · ')} ${certHTML(v)}</div>
+    <div class="yr">${[v.y || '—', v.rt ? v.rt + ' min' : '', v.ns ? T('seasons', v.ns) : '', esc((v.g || []).join(', '))].filter(Boolean).join(' · ')} ${certHTML(v)}</div>
     <div class="prov">${v.tr ? `<button type="button" class="tbtn" data-tr="${esc(v.tr)}">${T('trailer')}</button>` : ''}${prov}</div>
     ${prov ? '' : `<p class="alt">${T('notOn', NO_PAIS)}</p>`}
     <div class="rat">${ratingHTML(v)}</div>
     <p class="syntext">${esc(v.ov || T('noSyn'))}</p>
+    ${v.cr?.length ? `<p class="alt">${T('creators')} <em>${esc(v.cr.join(', '))}</em></p>` : ''}
     ${v.d?.length ? `<p class="alt">${T('directed')} <em>${esc(v.d.join(', '))}</em></p>` : ''}
     ${v.cast?.length ? `<p class="alt">${T('cast')} <em>${esc(v.cast.join(', '))}</em></p>` : ''}
     ${aw.length ? `<ul class="aw">${aw.map(awardLi).join('')}</ul>` : ''}</div></div>`;
@@ -361,7 +379,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && $('
 addEventListener('blur', () => { if (TV && $('#tdlg').open) setTimeout(() => $('#tdlg').focus(), 0); });
 
 /* ---------- modo TV (app Tizen na Samsung; ?tv=1 simula no navegador) ---------- */
-const BUILD = 'v12';
+const BUILD = 'v13';
 const TV = !!window.tizen || /[?&]tv=1/.test(location.search);
 if (TV) document.documentElement.classList.add('tv');
 function toast(msg, ms = 6000){
@@ -474,15 +492,46 @@ function renderFilms(){
   $('#emptyF').hidden = list.length > 0;
 }
 new IntersectionObserver(es => { if (es[0].isIntersecting && !$('#viewF').hidden && FILMS.length){ limit += 120; renderFilms(); } }, {rootMargin:'800px'}).observe($('#more'));
-$('#fFest').innerHTML += Object.entries(FESTS).map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
-$('#svcs').innerHTML = $('#nSvcs').innerHTML = Object.entries(SVC).map(([k, s]) => `<button type="button" class="svc" data-s="${k}" style="--c:${s.c}" aria-pressed="${st.svc.includes(k)}"><b></b>${s.n}</button>`).join('');
-for (const box of [$('#svcs'), $('#nSvcs')]) box.addEventListener('click', e => { const b = e.target.closest('.svc'); if (!b) return; const k = b.dataset.s;
+$('#fFest').innerHTML += Object.entries(FESTS).filter(([k]) => k !== 'emmy').map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+$('#svcs').innerHTML = $('#nSvcs').innerHTML = $('#sSvcs').innerHTML = Object.entries(SVC).map(([k, s]) => `<button type="button" class="svc" data-s="${k}" style="--c:${s.c}" aria-pressed="${st.svc.includes(k)}"><b></b>${s.n}</button>`).join('');
+for (const box of [$('#svcs'), $('#nSvcs'), $('#sSvcs')]) box.addEventListener('click', e => { const b = e.target.closest('.svc'); if (!b) return; const k = b.dataset.s;
   st.svc = st.svc.includes(k) ? st.svc.filter(x => x !== k) : [...st.svc, k]; document.querySelectorAll(`.svc[data-s="${k}"]`).forEach(x => x.setAttribute('aria-pressed', st.svc.includes(k)));
   LS.set('so.filters', st); cardEls.clear(); limit = 120; route(); });
-const rentBoxes = [$('#fRent'), $('#nRent')];
+const rentBoxes = [$('#fRent'), $('#nRent'), $('#sRent')];
 for (const box of rentBoxes){ box.checked = st.rent;
   box.addEventListener('change', () => { st.rent = box.checked; rentBoxes.forEach(x => x.checked = st.rent); LS.set('so.filters', st); route(); }); }
 for (const id of ['#fGen','#fDec','#fFest','#fSort','#fWin']) $(id).addEventListener('input', () => { limit = 120; renderFilms(); });
+
+/* ---------- séries (só vencedoras do Emmy e do Globo de Ouro) ---------- */
+let SERIES = null, sLimit = 120;   // data/series.json
+// Id negativo: o TMDB numera filmes e séries separadamente, e os cartões são guardados por id.
+function localizeSeries(f){
+  const tr = f.tx?.[LOCALE];
+  if (tr) [f.t, f.ov, f.g] = tr;
+  f.tv = true; f.id = -f.id;
+  f.prov = f.pv?.[PAIS] || {}; f.ok = Object.keys(f.prov).length ? 1 : 0;
+  f.cert = f.ct?.[PAIS] || null;
+  if (PAIS === 'BR' && f.cert) f.cert = /^(L|1[02468])$/.test(f.cert) ? f.cert : null;
+  const nomes = SERIES_NOMES?.[LANG];
+  if (nomes) f.aw = f.aw.map(a => ({...a, a: nomes[a.a] || a.a}));
+  return f;
+}
+let SERIES_NOMES = null;
+function renderSeries(){
+  const G = $('#sGen').value, DEC = +$('#sDec').value, A = $('#sAw').value;
+  const last = f => Math.max(0, ...f.aw.map(a => a.y || 0));
+  const by = {award:(a,b) => last(b) - last(a), new:(a,b) => (b.y||0) - (a.y||0), old:(a,b) => (a.y||9999) - (b.y||9999), wins:(a,b) => b.aw.length - a.aw.length,
+    imdb:(a,b) => (+b.im||0) - (+a.im||0), rt:(a,b) => (parseInt(b.rot)||0) - (parseInt(a.rot)||0)}[$('#sSort').value];
+  const list = (SERIES || []).filter(f => passSvc(f.prov) && (!G || f.g.includes(G)) && (!DEC || Math.floor(f.y / 10) * 10 === DEC) && (!A || f.aw.some(a => a.f === A)))
+    .sort((a,b) => by(a,b) || b.aw.length - a.aw.length || (a.ot||'').localeCompare(b.ot||''));
+  $('#sCount').textContent = SERIES ? T('series', list.length).replace(/^\d+/, list.length.toLocaleString(LOCALE)) : '';
+  $('#sGrid').replaceChildren(...list.slice(0, sLimit).map(cardEl));
+  $('#emptyS').textContent = SERIES ? T('noSeries') : T('seriesNotYet');
+  $('#emptyS').hidden = list.length > 0;
+}
+new IntersectionObserver(es => { if (es[0].isIntersecting && !$('#viewS').hidden && SERIES){ sLimit += 120; renderSeries(); } }, {rootMargin:'800px'}).observe($('#sMore'));
+$('#sAw').innerHTML += ['emmy', 'globo'].map(k => `<option value="${k}">${FESTS[k]}</option>`).join('');
+for (const id of ['#sGen','#sDec','#sAw','#sSort']) $(id).addEventListener('input', () => { sLimit = 120; renderSeries(); });
 
 /* ---------- diretores ---------- */
 const face = (d, size) => d.ph ? `<img alt="" loading="lazy" src="https://image.tmdb.org/t/p/${size}${d.ph}">` : esc(d.n.split(' ').map(w => w[0]).slice(0,2).join(''));
@@ -567,11 +616,11 @@ function renderNews(){
 
 /* ---------- rotas e carga ---------- */
 function route(){
-  const h = location.hash || '#filmes', isD = h.startsWith('#diretor'), isN = h === '#novidades';
-  $('#viewF').hidden = isD || isN; $('#viewD').hidden = !isD; $('#viewN').hidden = !isN;
-  $('#tabF').toggleAttribute('aria-current', !isD && !isN); $('#tabD').toggleAttribute('aria-current', isD); $('#tabN').toggleAttribute('aria-current', isN);
+  const h = location.hash || '#filmes', isD = h.startsWith('#diretor'), isN = h === '#novidades', isS = h === '#series';
+  $('#viewF').hidden = isD || isN || isS; $('#viewS').hidden = !isS; $('#viewD').hidden = !isD; $('#viewN').hidden = !isN;
+  $('#tabF').toggleAttribute('aria-current', !isD && !isN && !isS); $('#tabS').toggleAttribute('aria-current', isS); $('#tabD').toggleAttribute('aria-current', isD); $('#tabN').toggleAttribute('aria-current', isN);
   if (!FILMS.length) return;
-  if (h.startsWith('#diretor-')) renderDirector(h.slice(9)); else if (isD) renderDirectors(); else if (isN) renderNews(); else renderFilms();
+  if (h.startsWith('#diretor-')) renderDirector(h.slice(9)); else if (isD) renderDirectors(); else if (isN) renderNews(); else if (isS) renderSeries(); else renderFilms();
 }
 addEventListener('hashchange', e => { fichaFrom = null; $('#fdlg').close(); window.scrollTo(0, 0); route();
   const from = new URL(e.oldURL).hash;
@@ -589,6 +638,13 @@ async function start(){
     const opt = u => fetch(window.SO_DATA_BASE + u, {cache:'no-cache'}).then(r => r.ok ? r.json() : null).catch(() => null);
     [NEWS, TEXTOS] = await Promise.all([opt(PAIS === 'BR' ? 'data/mudancas.json' : `data/mudancas-${PAIS}.json`), LOCALE === 'pt-BR' ? null : opt(`data/textos/${LOCALE}.json`)]);
     FILMS = a.films.map(localize); DIRS = b.directors; EXTRAS = Object.fromEntries(Object.entries(b.extras || {}).map(([id, f]) => [id, localize(f)]));
+    const tv = await opt('data/series.json');
+    if (tv){
+      SERIES_NOMES = tv.nomes; SERIES = tv.series.map(localizeSeries).filter(f => f.ok);
+      for (const f of SERIES) byId.set(f.id, f);
+      $('#sGen').innerHTML += [...new Set(SERIES.flatMap(f => f.g || []))].sort((x, y) => x.localeCompare(y, LOCALE)).map(g => `<option>${esc(g)}</option>`).join('');
+      $('#sDec').innerHTML += [...new Set(SERIES.filter(f => f.y).map(f => Math.floor(f.y / 10) * 10))].sort((x, y) => y - x).map(d => `<option value="${d}">${T('decadeOpt', d)}</option>`).join('');
+    }
     for (const d of DIRS) d.bio = TEXTOS?.bio?.[d.k] ?? d.bio;
     for (const f of FILMS) byId.set(f.id, f);
     for (const [id, f] of Object.entries(EXTRAS)) if (!byId.has(+id)) byId.set(+id, f);

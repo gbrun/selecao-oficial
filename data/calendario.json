@@ -1,6 +1,7 @@
 {
   "sobre": "Janelas (MM-DD, todo ano) em que o robô consulta o Wikidata diariamente para um festival: do anúncio até umas semanas depois, o tempo que os voluntários levam para registrar os resultados. Fora delas, só a reconstrução completa mensal. Ajuste quando um festival mudar de data.",
   "janelas": [
+    {"f": "emmy",     "de": "09-05", "ate": "10-31", "nota": "só séries: cerimônia em setembro"},
     {"f": "globo",    "de": "12-05", "ate": "02-10", "nota": "indicações no início de dezembro; cerimônia no início de janeiro (84ª: 07/12/2026 e 10/01/2027)"},
     {"f": "sundance", "de": "01-20", "ate": "02-28", "nota": "fim de janeiro (2027: 21 a 31/01, em Boulder)"},
     {"f": "oscar",    "de": "01-20", "ate": "02-21", "nota": "indicações (99º: 21/01/2027)"},
