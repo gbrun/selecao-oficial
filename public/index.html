@@ -182,7 +182,7 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-
       <option value="imdb" data-t="sImdb">Nota IMDb</option><option value="rt">Rotten Tomatoes</option>
       <option value="wins" data-t="sWins">Mais prêmios</option>
     </select>
-    <label class="chk"><input type="checkbox" id="sRent" checked> <span data-t="inclRent">Incluir aluguel/compra</span></label>
+    <label class="chk"><input type="checkbox" id="sBest"> <span data-t="onlyBest">Só com prêmio de melhor série</span></label>
     <div class="svcs" id="sSvcs"></div>
     <span class="count" id="sCount"></span>
   </div>
@@ -385,7 +385,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && $('
 addEventListener('blur', () => { if (TV && $('#tdlg').open) setTimeout(() => $('#tdlg').focus(), 0); });
 
 /* ---------- modo TV (app Tizen na Samsung; ?tv=1 simula no navegador) ---------- */
-const BUILD = 'v13';
+const BUILD = 'v14';
 const TV = !!window.tizen || /[?&]tv=1/.test(location.search);
 if (TV) document.documentElement.classList.add('tv');
 function toast(msg, ms = 6000){
@@ -503,13 +503,16 @@ $('#svcs').innerHTML = $('#nSvcs').innerHTML = $('#sSvcs').innerHTML = Object.en
 for (const box of [$('#svcs'), $('#nSvcs'), $('#sSvcs')]) box.addEventListener('click', e => { const b = e.target.closest('.svc'); if (!b) return; const k = b.dataset.s;
   st.svc = st.svc.includes(k) ? st.svc.filter(x => x !== k) : [...st.svc, k]; document.querySelectorAll(`.svc[data-s="${k}"]`).forEach(x => x.setAttribute('aria-pressed', st.svc.includes(k)));
   LS.set('so.filters', st); cardEls.clear(); limit = 120; route(); });
-const rentBoxes = [$('#fRent'), $('#nRent'), $('#sRent')];
+const rentBoxes = [$('#fRent'), $('#nRent')];
 for (const box of rentBoxes){ box.checked = st.rent;
   box.addEventListener('change', () => { st.rent = box.checked; rentBoxes.forEach(x => x.checked = st.rent); LS.set('so.filters', st); route(); }); }
 for (const id of ['#fGen','#fDec','#fFest','#fSort','#fWin']) $(id).addEventListener('input', () => { limit = 120; renderFilms(); });
 
 /* ---------- séries ---------- */
 let SERIES = null, seriesLoad = null;   // data/series.json, baixado só quando a aba é aberta
+// Prêmio para a série em si (drama, comédia, minissérie, animação...), não para pessoas, telefilme ou estreante.
+const isBestSeries = n => /series|serial|telenovela|animated program|situation comedy|international programme/i.test(n)
+  && !/actor|actress|perform|direct|writ|screenplay|ensemble|host|short form|new series/i.test(n);
 function localizeSeries(s){
   const tx = s.tx?.[LOCALE];
   if (tx) [s.t, s.ov, s.g] = tx;
@@ -517,6 +520,7 @@ function localizeSeries(s){
   s.prov = s.pv?.[PAIS] || {};
   s.ok = Object.keys(s.prov).length ? 1 : 0;
   s.cert = s.ct?.[PAIS] || null;
+  s.best = s.aw.some(a => isBestSeries(a.le));
   s.aw = s.aw.map(a => ({f: a.f, y: a.y, w: 1, a: LANG === 'en' ? a.le : LANG === 'es' ? a.ls : a.a}));
   return s;
 }
@@ -532,17 +536,18 @@ function loadSeries(){
 }
 function renderSeries(){
   if (!SERIES){ loadSeries(); return; }
-  const G = $('#sGen').value, A = $('#sAw').value, F = $('#sFm').value, S = $('#sSt').value, [min, max] = $('#sSe').value.split('-').map(Number);
+  const G = $('#sGen').value, A = $('#sAw').value, F = $('#sFm').value, S = $('#sSt').value, [min, max] = $('#sSe').value.split('-').map(Number), B = $('#sBest').checked;
   const by = {new:(a,b) => (b.date||'').localeCompare(a.date||''), old:(a,b) => (a.date||'9999').localeCompare(b.date||'9999'), wins:(a,b) => b.aw.length - a.aw.length,
     imdb:(a,b) => (+b.im||0) - (+a.im||0), rt:(a,b) => (parseInt(b.rot)||0) - (parseInt(a.rot)||0)}[$('#sSort').value];
-  const list = SERIES.filter(s => passSvc(s.prov) && (!G || s.g.includes(G)) && (!A || s.aw.some(a => a.f === A))
+  // Sem filtro de aluguel aqui: séries entram por assinatura ou aluguel/compra.
+  const list = SERIES.filter(s => Object.keys(s.prov).some(k => st.svc.includes(k)) && (!B || s.best) && (!G || s.g.includes(G)) && (!A || s.aw.some(a => a.f === A))
     && (!F || s.fm === F) && (!S || s.st === S) && (!min || s.se >= min && s.se <= max))
     .sort((a,b) => by(a,b) || (b.date||'').localeCompare(a.date||''));
   $('#sCount').textContent = T('seriesCount', list.length);
   $('#sGrid').replaceChildren(...list.map(cardEl));
   $('#emptyS').textContent = T('noSeries'); $('#emptyS').hidden = list.length > 0;
 }
-for (const id of ['#sGen','#sAw','#sFm','#sSt','#sSe','#sSort']) $(id).addEventListener('input', renderSeries);
+for (const id of ['#sGen','#sAw','#sFm','#sSt','#sSe','#sSort','#sBest']) $(id).addEventListener('input', renderSeries);
 $('#sAw').innerHTML += Object.entries(AWARDS).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
 
 /* ---------- diretores ---------- */
