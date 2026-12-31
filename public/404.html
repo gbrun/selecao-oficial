@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seleção Oficial</title>
+<script>
+// Link compartilhado de um título que saiu do catálogo: abre o app, que avisa.
+const m = location.pathname.match(/^(.*\/)f\/(s?\d+)\.html$/);
+if (m) location.replace(m[1] + '#filme-' + m[2]);
+</script>
+</head>
+<body>Página não encontrada.</body>
+</html>
