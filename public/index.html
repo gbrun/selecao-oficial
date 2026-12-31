@@ -51,6 +51,7 @@ main{padding:20px max(4vw,16px) 60px}
 .poster .ph{position:absolute;inset:0;display:grid;place-items:center;padding:12px;text-align:center;font:500 18px/1.2 "Bodoni Moda",serif;color:var(--mut)}
 .card:hover .poster img{transform:scale(1.04)}
 .aw-flag{position:absolute;top:8px;left:8px;background:rgba(20,6,10,.85);color:var(--gold);border-radius:4px;padding:2px 7px;font-size:12px;font-weight:700;display:flex;gap:4px;align-items:center}
+.aw-flag svg{flex:none;width:13px;height:13px}
 .yr{font-size:13px;color:var(--mut)}
 .card h3{font:600 18px/1.15 "Bodoni Moda",Georgia,serif;margin:0}
 .alt{font-size:13px;color:var(--mut);margin:0}
@@ -114,6 +115,7 @@ dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:22px;flex-
 @media(max-width:600px){.ficha{grid-template-columns:minmax(0,1fr)}.ficha>img{max-width:180px}}
 /* Trailer */
 .tbtn{align-self:flex-start;background:none;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:12px;font-weight:600;cursor:pointer}
+.shbtn{display:inline-flex;gap:5px;align-items:center}.shbtn svg{flex:none;width:13px;height:13px}.tv .shbtn{display:none}
 .tbtn:hover{border-color:var(--gold);color:var(--gold)}
 #tdlg{max-width:min(960px,96vw);width:96vw;padding:14px;background:#000}
 #tdlg .frame{aspect-ratio:16/9;width:100%;border:0;display:block;border-radius:8px;background:#000}
@@ -224,6 +226,7 @@ const SVC = {
   google: {n:'Google TV', c:'#2f9e55', url:(v,t)=>`https://play.google.com/store/search?q=${q(t)}&c=${v.tv ? 'tv' : 'movies'}&gl=${PAIS}&hl=${LOCALE}`}
 };
 const LAUREL = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 14c-3.3 0-5.5-2.6-5.8-6.2l1 .2C3.6 11 5.5 13 8 13s4.4-2 4.8-5l1-.2C13.5 11.4 11.3 14 8 14zM3 6.5C2.2 5.6 2 4.4 2.4 3.4c1 .4 1.6 1.4 1.6 2.6zm10 0c-.9-.5-1.1-1.5-1-2.5 1 .1 1.6.9 1.6 1.9zM4.3 9.3C3.2 9 2.5 8 2.4 6.9c1.1.1 1.9.9 2.1 2zm7.4 0c.2-1.1 1-1.9 2.1-2-.1 1.1-.8 2.1-2.1 2z"/></svg>';
+const SHARE = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="3.5" r="2"/><circle cx="4" cy="8" r="2"/><circle cx="12" cy="12.5" r="2"/><path d="M5.8 7l4.4-2.5M5.8 9l4.4 2.5"/></svg>';
 const DOT = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
 const LS = {get(k,d){try{return JSON.parse(localStorage.getItem(k)) ?? d}catch{return d}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 const st = Object.assign({svc:Object.keys(SVC), rent:true}, LS.get('so.filters', {}));
@@ -315,7 +318,7 @@ function fichaHTML(v){
     <h2>${esc(v.ot || v.t)}</h2>
     ${titles.map(t => `<p class="alt">${t}</p>`).join('')}
     <div class="yr">${[...meta(v), v.tv ? T({on:'stOn', ended:'stEnded', canceled:'stCanceled'}[v.st]) : '', esc((v.g || []).join(', '))].filter(Boolean).join(' · ')} ${certHTML(v)}</div>
-    <div class="prov">${v.tr ? `<button type="button" class="tbtn" data-tr="${esc(v.tr)}">${T('trailer')}</button>` : ''}${prov}</div>
+    <div class="prov">${v.tr ? `<button type="button" class="tbtn" data-tr="${esc(v.tr)}">${T('trailer')}</button>` : ''}${TV ? '' : `<button type="button" class="tbtn shbtn" data-share="${v.id}">${SHARE}${T('share')}</button>`}${prov}</div>
     ${prov ? '' : `<p class="alt">${T('notOn', NO_PAIS)}</p>`}
     <div class="rat">${ratingHTML(v)}</div>
     <p class="syntext">${esc(v.ov || T('noSyn'))}</p>
@@ -327,14 +330,36 @@ function fichaHTML(v){
 let fichaFrom = null;
 function openCard(el, ev){
   if (ev.target.closest('a, button') && !TV) return;
-  const v = views.get(vid(el.dataset.id)); if (!v) return;
-  fichaFrom = el; $('#fBody').innerHTML = fichaHTML(v); $('#fdlg').showModal(); $('#fdlg').scrollTop = 0;
+  const v = views.get(vid(el.dataset.id)); if (v) showFicha(v, el);
+}
+function showFicha(v, from){
+  fichaFrom = from; $('#fBody').innerHTML = fichaHTML(v); $('#fdlg').showModal(); $('#fdlg').scrollTop = 0;
   ($('#fBody .tbtn') || $('#fBody .pv') || $('#fclose')).focus({preventScroll: true});
 }
 $('#fclose').addEventListener('click', () => $('#fdlg').close());
-$('#fdlg').addEventListener('close', () => fichaFrom?.focus?.({preventScroll: true}));
+$('#fdlg').addEventListener('close', () => {
+  if (location.hash.startsWith('#filme-')) history.replaceState(null, '', location.hash.startsWith('#filme-s') ? '#series' : '#filmes');   // fechou a ficha aberta por link
+  fichaFrom?.focus?.({preventScroll: true});
+});
+// Link direto de um filme: <endereço do app>#filme-<id do TMDB>.
+async function openLinked(){
+  const hash = location.hash, m = /^#filme-(s?\d+)$/.exec(hash); if (!m || !FILMS.length) return;
+  const id = vid(m[1]), serie = m[1].startsWith('s');
+  if (serie){ await loadSeries(); if (location.hash !== hash) return; }
+  const v = serie ? SERIES?.find(x => x.id === id) : byId.get(id);
+  if (!v){ toast(T('filmGone')); return; }
+  views.set(v.id, v); showFicha(v, null);
+}
+// No celular abre a folha de compartilhamento (WhatsApp etc.); sem ela, vai para o WhatsApp Web.
+async function shareFilm(v){
+  const url = new URL(`f/${v.id}.html`, location.origin + location.pathname).href,   // página com capa e título (scripts/paginas.mjs)
+    title = `${v.t || v.ot}${v.y ? ` (${v.y})` : ''}`;
+  if (navigator.share){ try { await navigator.share({title, text: title, url}); } catch {} return; }
+  window.open(`https://wa.me/?text=${q(title + ' ' + url)}`, '_blank', 'noopener');
+}
 $('#fdlg').addEventListener('click', e => { if (e.target === $('#fdlg')) $('#fdlg').close(); });
 document.addEventListener('click', e => {
+  const sh = e.target.closest('.shbtn'); if (sh){ const v = views.get(vid(sh.dataset.share)); if (v) shareFilm(v); return; }
   const tb = e.target.closest('.tbtn'); if (tb){ playTrailer(tb.dataset.tr, tb); return; }
   const pv = e.target.closest('.pv');
   if (pv && TV && pv.closest('#fdlg')){ e.preventDefault(); const v = views.get(vid(pv.closest('[data-id]').dataset.id)); if (v) tvLaunch(pv.dataset.s, v); return; }
@@ -393,7 +418,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && $('
 addEventListener('blur', () => { if (TV && $('#tdlg').open) setTimeout(() => $('#tdlg').focus(), 0); });
 
 /* ---------- modo TV (app Tizen na Samsung; ?tv=1 simula no navegador) ---------- */
-const BUILD = 'v17';
+const BUILD = 'v18';
 const TV = !!window.tizen || /[?&]tv=1/.test(location.search);
 if (TV) document.documentElement.classList.add('tv');
 function toast(msg, ms = 6000){
@@ -541,6 +566,7 @@ function loadSeries(){
       route();
     })
     .catch(() => { seriesLoad = null; $('#emptyS').textContent = T('seriesNotYet'); $('#emptyS').hidden = false; });
+  return seriesLoad;
 }
 function renderSeries(){
   if (!SERIES){ loadSeries(); return; }
@@ -641,13 +667,13 @@ function renderNews(){
 
 /* ---------- rotas e carga ---------- */
 function route(){
-  const h = location.hash || '#filmes', isD = h.startsWith('#diretor'), isN = h === '#novidades', isS = h === '#series';
+  const h = location.hash || '#filmes', isD = h.startsWith('#diretor'), isN = h === '#novidades', isS = h === '#series' || h.startsWith('#filme-s');
   $('#viewF').hidden = isD || isN || isS; $('#viewS').hidden = !isS; $('#viewD').hidden = !isD; $('#viewN').hidden = !isN;
   $('#tabF').toggleAttribute('aria-current', !isD && !isN && !isS); $('#tabS').toggleAttribute('aria-current', isS); $('#tabD').toggleAttribute('aria-current', isD); $('#tabN').toggleAttribute('aria-current', isN);
   if (!FILMS.length) return;
   if (h.startsWith('#diretor-')) renderDirector(h.slice(9)); else if (isD) renderDirectors(); else if (isN) renderNews(); else if (isS) renderSeries(); else renderFilms();
 }
-addEventListener('hashchange', e => { fichaFrom = null; $('#fdlg').close(); window.scrollTo(0, 0); route();
+addEventListener('hashchange', e => { fichaFrom = null; $('#fdlg').close(); window.scrollTo(0, 0); route(); openLinked();
   const from = new URL(e.oldURL).hash;
   // Voltando de um diretor para a lista: retorna ao mesmo retrato, e não ao topo.
   const prev = location.hash === '#diretores' && from.startsWith('#diretor-') && $(`.dcard[href="${CSS.escape(from)}"]`);
@@ -672,7 +698,7 @@ async function start(){
     $('#fDec').innerHTML += decs.map(d => `<option value="${d}">${T('decadeOpt', d)}</option>`).join('');
     const up = new Date(a.updated);
     $('#stTxt').textContent = T('status', FILMS.filter(f => f.ok).length.toLocaleString(LOCALE), NO_PAIS, up.toLocaleDateString(LOCALE), up.toLocaleTimeString(LOCALE, {hour:'2-digit', minute:'2-digit'})) + (TV ? ' · ' + BUILD : '');
-    route();
+    route(); openLinked();
   } catch(e){
     $('#stTxt').textContent = T('notGenerated');
   }

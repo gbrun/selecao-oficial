@@ -15,7 +15,7 @@ on:
         options: ['', 'diretores', 'detalhes', 'series', 'premios', 'premios,diretores,detalhes']
   push:
     branches: [main]
-    paths: ['public/**', '!public/data/**']   # mudou a página: só republica
+    paths: ['public/**', '!public/data/**', 'scripts/paginas.mjs']   # mudou a página: só republica
 
 permissions:
   contents: write
@@ -56,6 +56,9 @@ jobs:
           git add public/data data
           git diff --cached --quiet || git commit -m "Catálogo de $(TZ=America/Sao_Paulo date +%F)"
           git push
+
+      # Uma página por título, para o cartão do link compartilhado.
+      - run: node scripts/paginas.mjs
 
       - uses: actions/configure-pages@v5
 
